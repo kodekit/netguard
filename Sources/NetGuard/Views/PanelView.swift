@@ -22,8 +22,7 @@ struct PanelView: View {
                     Button("Pause for 30 seconds") { model.pause(seconds: 30) }
                     Button("Pause for 5 minutes") { model.pause(seconds: 300) }
                     Divider()
-                    // The DNS service is separate, so filtering continues after the app quits.
-                    Button("Quit (protection stays on)") { NSApp.terminate(nil) }
+                    Button("Quit NetGuard") { NSApp.terminate(nil) }
                 } label: {
                     Image(systemName: "gearshape").font(.system(size: 15))
                 }
@@ -76,6 +75,7 @@ struct PanelView: View {
         case .paused: model.resume()
         case .notSetUp, .off: model.setProtection(true)
         case .protected: model.setProtection(false)
+        case .starting: break
         case .attention: model.openMainWindow()
         }
     }

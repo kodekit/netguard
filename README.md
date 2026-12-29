@@ -13,7 +13,7 @@ Everything runs on your Mac. There is no account, no analytics and no NetGuard s
 
 ## Install
 
-1. Unzip `NetGuard-0.3.0-x86_64.zip` and move NetGuard to Applications.
+1. Unzip `NetGuard-0.4.0-x86_64.zip` and move NetGuard to Applications.
 2. Open it. This build is not notarized by Apple, so macOS refuses the first time.
    Go to **System Settings > Privacy & Security** and choose **Open Anyway**.
 3. Choose **Set Up Protection** and enter your password once.

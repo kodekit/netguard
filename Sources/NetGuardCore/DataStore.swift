@@ -26,6 +26,9 @@ public struct DataStore: Sendable {
     public var pauseURL: URL { root.appendingPathComponent("pause.json") }
     /// One file per connected browser, named after the process that serves it.
     public var connectionsURL: URL { root.appendingPathComponent("connections", isDirectory: true) }
+    /// Locked by the app while it is open; see AppPresence.
+    public var appLockURL: URL { root.appendingPathComponent("app.lock") }
+    public var appOpenedURL: URL { root.appendingPathComponent("opened.json") }
     public var compileReportURL: URL { root.appendingPathComponent("compile.json") }
     public var controlSocketURL: URL { root.appendingPathComponent("control.sock") }
     public func listURL(_ id: String) -> URL { root.appendingPathComponent("lists/\(id).txt") }

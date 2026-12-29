@@ -44,7 +44,7 @@ case "serve":
     }
     if let user = option("--user"), !Privileges.workAs(user) { fail("cannot work as \(user)") }
     let service = Service(store: store)
-    service.start(udp: sockets.udp, tcp: sockets.tcp)
+    service.start(udp: sockets.udp, tcp: sockets.tcp, followsApp: option("--user") != nil)
     dispatchMain()
 
 case "update":

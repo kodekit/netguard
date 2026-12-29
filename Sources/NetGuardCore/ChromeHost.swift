@@ -33,6 +33,7 @@ public struct ChromeRequest: Decodable {
 struct ChromeState: Encodable, Equatable {
     var version = NetGuardInfo.version
     var isFiltering = false
+    var isAppOpen = false
     /// Changes when the compiled rules change.
     var revision = ""
     var ruleCount = 0
@@ -108,7 +109,8 @@ public final class ChromeHost {
         nextChange = ([pausedUntil] + settings.allowlist.filter { $0.isActive() }.map(\.expires)).compactMap(\.self).min()
 
         var new = ChromeState()
-        new.isFiltering = settings.protectionEnabled && settings.browserEnabled && pausedUntil == nil
+        new.isAppOpen = AppPresence.isAppOpen(store)
+        new.isFiltering = new.isAppOpen && settings.protectionEnabled && settings.browserEnabled && pausedUntil == nil
         new.revision = rules?.header.revision ?? ""
         new.ruleCount = rules?.count ?? 0
         new.prunesVideoAds = new.isFiltering && !isAllowed("www.youtube.com")
@@ -116,7 +118,11 @@ public final class ChromeHost {
         userElements = settings.userRules.filter(\.enabled).compactMap {
             if case .cosmetic(let rule) = FilterParser.parse(Substring($0.text)) { return rule } else { return nil }
         }
-        defer { state = new }
+        let hasOpened = new.isAppOpen && !state.isAppOpen
+        defer {
+            state = new
+            if hasOpened, browser != nil { requestMissingRules() }
+        }
         return new != state
     }
 
@@ -166,6 +172,10 @@ public final class ChromeHost {
         return (rules, texts)
     }
 
+    private func requestMissingRules() {
+        if state.isAppOpen, !settings.browserInUse || rules == nil { needsRules() }
+    }
+
     private func isAllowed(_ page: String) -> Bool { settings.allowlist.contains { $0.coversPages(of: page) } }
 
     /// The current state as a message that no request asked for.
@@ -197,7 +207,7 @@ public final class ChromeHost {
         switch request.type {
         case .hello:
             browser = (String((request.browser ?? "Chrome").prefix(40)), String((request.version ?? "").prefix(20)))
-            if !settings.browserInUse || rules == nil { needsRules() }
+            requestMissingRules()
             return ChromeResponse(state: state)
         case .page:
             let page = request.page ?? host
