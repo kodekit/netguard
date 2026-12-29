@@ -39,10 +39,10 @@ allowlist, and **Block**, **Allow** and **Hide an element** change My Rules. A c
 `ads.example.com` leaves `example.com` and `img.ads.example.com` alone. The extension needs Chromium 128 or newer.
 The browser's **Use secure DNS** must stay on the current provider or off. With another provider, it bypasses the DNS layer.
 
-### When setup fails
+### With a firewall such as NetWatch
 
-The message names the servers and the reason. “Connection refused” usually means that a firewall, VPN or filter app on the Mac blocks
-`netguardd`. Allow both copies there and choose **Set Up Protection** again:
+A firewall that blocks unknown programs also blocks NetGuard. The dashboard then says so, DNS filtering waits, and the Mac uses your DNS servers
+directly. Allow both copies of `netguardd` in the firewall, and NetGuard connects by itself within about ten seconds:
 
 - `/Applications/NetGuard.app/Contents/MacOS/netguardd` downloads the lists.
 - `/Library/Application Support/NetGuard/netguardd` answers DNS on 127.0.0.1, port 53, and forwards to your servers.

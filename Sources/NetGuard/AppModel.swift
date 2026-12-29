@@ -116,7 +116,7 @@ final class AppModel {
         }
         guard status.rules > 0 else { return .attention(downloadProblem ?? "No filter rules are loaded. Update the filters.") }
         if !status.connected, let error = status.upstreamError {
-            return .attention("NetGuard cannot reach your DNS servers, so nothing is blocked and the Mac uses them directly. "
+            return .attention("NetGuard cannot reach your DNS servers, so DNS filtering waits and the Mac uses them directly. "
                 + "If NetWatch or another firewall is running, allow “netguardd” there. (\(error))")
         }
         guard systemUsesNetGuard else { return .attention("macOS is not sending DNS queries to NetGuard. A VPN or a new network can cause this.") }
