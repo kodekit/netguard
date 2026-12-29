@@ -39,6 +39,15 @@ shot() { # name, then app arguments
 }
 shot 00-first-start -page dashboard
 
+echo "--- Repeated starts"
+for i in $(seq 1 24); do
+    pages=(dashboard filters rules allowlist log dns privacy settings)
+    open -n "$APP" --args -page "${pages[$((i % 8))]}"; sleep 3
+    pgrep -x NetGuard >/dev/null || echo "start $i ended early"
+    pkill -x NetGuard
+    while pgrep -x NetGuard >/dev/null; do sleep 0.2; done
+done
+
 echo "--- Install"
 check "install succeeds" 'sudo "$APP/Contents/Resources/service.sh" install "$USER" "$DATA" "$HELPER"'
 dns_settings
@@ -107,6 +116,7 @@ footprint -p "$DAEMON" 2>/dev/null | grep -m1 -i footprint
 sleep 5; echo "DNS service idle: $(ps -o rss=,%cpu=,time= -p "$DAEMON")"
 pkill -x NetGuard
 
+python3 scripts/crash-report.py
 check "the app did not crash" '! ls "$HOME/Library/Logs/DiagnosticReports" 2>/dev/null | grep -i netguard'
 
 check "service updated the list by itself" 'python3 -c "import json,os,sys; sys.exit(json.load(open(os.path.expanduser(\"~/Library/Application Support/NetGuard/lists.json\")))[\"urlhaus\"][\"lastChecked\"] < 1e9)"'

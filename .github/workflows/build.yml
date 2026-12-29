@@ -39,7 +39,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Build app
-        run: scripts/build-app.sh
+        run: STRIP=no scripts/build-app.sh
       - name: System test
         run: scripts/system-test.sh results
 

@@ -25,7 +25,8 @@ cp Resources/Safari-Info.plist "$SAFARI/Contents/Info.plist"
 swiftc -O -parse-as-library -application-extension -module-name NetGuardSafari -target "$ARCH-apple-macos26.0" \
     -Xlinker -e -Xlinker _NSExtensionMain -o "$SAFARI/Contents/MacOS/NetGuardSafari" Sources/NetGuardSafari/*.swift
 
-strip -x "$APP/Contents/MacOS/NetGuard" "$APP/Contents/MacOS/netguardd" "$SAFARI/Contents/MacOS/NetGuardSafari"
+# STRIP=no keeps function names for crash reports.
+[ "${STRIP:-yes}" = no ] || strip -x "$APP/Contents/MacOS/NetGuard" "$APP/Contents/MacOS/netguardd" "$SAFARI/Contents/MacOS/NetGuardSafari"
 
 # Inside out: the signature of the app covers the signatures of its parts.
 sign() { codesign --force --options runtime --sign "$SIGN_IDENTITY" "$@"; }
