@@ -1,4 +1,4 @@
-# NetGuard for Chrome
+# NetGuard for Chrome and other Chromium browsers
 
 A thin extension. It holds no filter lists and no settings: it asks the NetGuard app and applies the answers.
 Chrome starts `netguardd` for it ([native messaging](https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging)),

@@ -10,7 +10,7 @@ import Glibc
 
 /// Downloads filter lists over HTTPS. The only network traffic NetGuard creates apart from DNS.
 public final class FilterUpdater: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
-    public enum Failure: LocalizedError {
+    public enum Failure: LocalizedError, Equatable {
         case notHTTPS, status(Int), tooLarge, notAList, shrank(from: Int, to: Int), blockedByDNS(String), blockedOnMac(String)
 
         public var errorDescription: String? {

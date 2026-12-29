@@ -1,12 +1,11 @@
 # NetGuard
 
-A native ad, tracker and malicious domain blocker for macOS 26 (Tahoe) on Intel Macs. It has three layers:
+A native ad, tracker and malicious domain blocker for macOS 26 (Tahoe) on Intel Macs. It has two layers:
 
 | Layer | What it does | What it cannot do |
 | --- | --- | --- |
 | System DNS | Blocks listed domains for every app on the Mac | See URLs or hide page elements |
-| Chrome extension | Blocks requests by URL, hides page elements, removes YouTube ads | Work without the app, which holds all lists and rules |
-| Safari content blocker | Blocks requests by URL and hides page elements | Stay on after Safari quits, without a paid Apple signature |
+| Browser extension for Chrome, Edge, Brave and other Chromium browsers | Blocks requests by URL, hides page elements, removes YouTube ads | Work without the app, which holds all lists and rules |
 
 ![Dashboard](docs/screenshots/dashboard.jpg)
 
@@ -14,31 +13,38 @@ Everything runs on your Mac. There is no account, no analytics and no NetGuard s
 
 ## Install
 
-1. Unzip `NetGuard-0.2.0-x86_64.zip` and move NetGuard to Applications.
+1. Unzip `NetGuard-0.3.0-x86_64.zip` and move NetGuard to Applications.
 2. Open it. This build is not notarized by Apple, so macOS refuses the first time.
    Go to **System Settings > Privacy & Security** and choose **Open Anyway**.
 3. Choose **Set Up Protection** and enter your password once.
 
+DNS servers that you entered by hand stay in use: NetGuard forwards to them in the same order and puts them back when you remove it.
+
 After an update from an earlier version, the dashboard shows **Repair**. It replaces the DNS service and needs your password again.
 
-### Chrome
+### Browser
 
-1. In NetGuard, choose **Settings > Set Up Chrome**.
-2. Open `chrome://extensions` in Chrome and turn on **Developer mode**.
-3. Drag the folder **NetGuard for Chrome** onto that page. Chrome loads it from there, so leave it in place.
+1. In NetGuard, choose **Settings > Set Up Browser**.
+2. Open `chrome://extensions` in the browser and turn on **Developer mode**.
+3. Drag the folder **NetGuard for Chrome** onto that page. The browser loads it from there, so leave it in place.
 
-<img src="docs/screenshots/chrome-popup.jpg" alt="The extension in Chrome" width="300">
+<img src="docs/screenshots/chrome-popup.jpg" alt="The extension" width="300">
 
-The extension shows the current site and its domains. Every choice made there is saved in the app: **Filter this site** changes the
-allowlist, and **Block**, **Allow** and **Hide an element** change My Rules. It needs Chrome 128 or newer, and also works in Edge, Brave and Vivaldi.
-Chrome's **Use secure DNS** must stay on the current provider or off. With another provider, Chrome bypasses the DNS layer.
+The extension shows the open host and the hosts it loads from. Every choice made there is saved in the app: the switch changes the
+allowlist, and **Block**, **Allow** and **Hide an element** change My Rules. A choice applies to exactly that host, so blocking
+`ads.example.com` leaves `example.com` and `img.ads.example.com` alone. The extension needs Chromium 128 or newer.
+The browser's **Use secure DNS** must stay on the current provider or off. With another provider, it bypasses the DNS layer.
 
-### Safari
+### When setup fails
 
-Safari only loads extensions from unidentified developers for testing.
-Turn on **Safari > Settings > Advanced > Show features for web developers**, then
-**Developer > Allow unsigned extensions**, then **Extensions > NetGuard**. Safari resets this when it quits.
-A build signed with an Apple Developer ID does not have this limit.
+The message names the servers and the reason. “Connection refused” usually means that a firewall, VPN or filter app on the Mac blocks
+`netguardd`. Allow both copies there and choose **Set Up Protection** again:
+
+- `/Applications/NetGuard.app/Contents/MacOS/netguardd` downloads the lists.
+- `/Library/Application Support/NetGuard/netguardd` answers DNS on 127.0.0.1, port 53, and forwards to your servers.
+
+Apps that watch connections see these lookups as coming from `netguardd`, because macOS asks NetGuard on behalf of every app.
+**Settings > Diagnostics** copies the details for a report.
 
 To remove NetGuard, open **DNS Protection > Remove** first. That restores your earlier DNS settings. Then delete the app.
 
@@ -59,7 +65,7 @@ Set `SIGN_IDENTITY` to sign with your own certificate.
 ## Documentation
 
 - [Architecture](docs/architecture.md): parts, data flow, security and design decisions
-- [Chrome extension](Extension/README.md): files and messages
+- [Browser extension](Extension/README.md): files and messages
 - [Rule support](docs/rules.md): which filter syntax works in which layer
 - [Roadmap](docs/roadmap.md): what the product specification asks for and when
 

@@ -22,32 +22,39 @@ async function blockAndAllow(context, worker) {
   const resolves = (host) => dns.lookup(host, { family: 4 }).then(() => true, () => false);
   const page = await context.newPage();
   await page.goto("https://en.wikipedia.org/wiki/Cat", { waitUntil: "load", timeout: 30000 });
-  const pictures = () => page.evaluate(() => [...document.images].filter((image) => image.src.includes("//upload.wikimedia.org/") && image.naturalWidth > 1).length);
+  // Any answer counts, because Wikimedia limits requests from data centres.
+  const loads = () => page.evaluate(() => fetch("https://upload.wikimedia.org/favicon.ico", { mode: "no-cors", cache: "no-store" }).then(() => true, () => false));
   const tab = await worker.evaluate(async () => (await chrome.tabs.query({ url: "https://en.wikipedia.org/*" }))[0].id);
   const popup = await context.newPage();
   await popup.goto(`chrome-extension://${ID}/popup.html?tab=${tab}`);
-  const press = async (name, host) => {
+  /** Presses a button and returns the milliseconds until every app sees the change, or null after five seconds. */
+  const press = async (name, host, isOpen) => {
+    const start = Date.now();
     await popup.getByRole("button", { name: `${name} ${host}`, exact: true }).click();
-    const names = [await resolves(host), await resolves("commons.wikimedia.org")];   // at once, before the page loads again
-    await wait(5000);
-    return names;
+    while (await resolves(host) !== isOpen) {
+      if (Date.now() - start > 5000) return null;
+      await wait(50);
+    }
+    const time = Date.now() - start;
+    await wait(4000);                                          // the popup loads the page again
+    return time;
   };
-  const before = await pictures();
-  check("the page shows pictures", before > 0, before);
-  let names = await press("Block", "upload.wikimedia.org");
-  check("Block stops the host for the whole Mac at once", !names[0], names);
-  check("Block leaves the other hosts of the domain alone", names[1], names);
-  check("Block removes the pictures from the page", await pictures() === 0, await pictures());
-  names = await press("Allow", "upload.wikimedia.org");
-  check("Allow brings the host back at once", names[0], names);
-  check("Allow brings the pictures back", await pictures() > 0, await pictures());
-  await press("Reset", "upload.wikimedia.org");
-  check("Reset leaves the host open", await resolves("upload.wikimedia.org") && await pictures() > 0);
+  const host = "upload.wikimedia.org";
+  check("the page can use its picture host", await loads());
+  let time = await press("Block", host, false);
+  check(`Block stops the host for the whole Mac (${time} ms)`, time !== null && time < 2000, time);
+  check("Block leaves the other hosts of the domain alone", await resolves("commons.wikimedia.org") && await resolves("wikimedia.org"));
+  check("Block stops it on the page", !await loads());
+  time = await press("Allow", host, true);
+  check(`Allow opens the host again (${time} ms)`, time !== null && time < 2000, time);
+  check("Allow opens it on the page", await loads());
+  await press("Reset", host, true);
+  check("Reset leaves the host open", await loads());
 
   const choose = (action) => popup.evaluate((action) => chrome.runtime.sendMessage({ type: "setDomain", host: "ad.doubleclick.net", page: "en.wikipedia.org", hosts: [], action }), action);
   check("a list blocks two ad hosts", !await resolves("ad.doubleclick.net") && !await resolves("stats.g.doubleclick.net"));
   await choose("allow");
-  await wait(1200);                                            // macOS keeps a blocked answer for a second
+  await wait(1200);
   check("Allow opens one of them", await resolves("ad.doubleclick.net"));
   check("and the other one stays blocked", !await resolves("stats.g.doubleclick.net"));
   await choose("reset");

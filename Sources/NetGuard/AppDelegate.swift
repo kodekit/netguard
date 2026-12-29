@@ -4,11 +4,11 @@ import SwiftUI
 /// Owns the menu bar item and the main window.
 /// The window's views exist only while it is open, so a closed window costs no drawing and little memory.
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPopoverDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let model = AppModel()
     private var statusItem: NSStatusItem!
     private var window: NSWindow?
-    private var popover: NSPopover?
+    private var panel: MenuBarPanel?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.appearance = NSAppearance(named: .darkAqua)     // the design is black
@@ -49,7 +49,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     // MARK: Window
 
     func showWindow() {
-        popover?.close()
+        panel?.close()
         if window == nil {
             let window = NSWindow(
                 contentRect: NSRect(x: 0, y: 0, width: 1120, height: 740),
@@ -93,22 +93,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     // MARK: Menu bar panel
 
     @objc private func togglePanel() {
-        if let popover, popover.isShown { popover.close(); return }
+        if let panel { panel.close(); return }
         guard let button = statusItem.button else { return }
-        let popover = NSPopover()
-        popover.behavior = .transient
-        popover.animates = false
-        popover.appearance = NSApp.appearance                 // otherwise it follows the menu bar
-        popover.delegate = self
-        popover.contentViewController = NSHostingController(rootView: PanelView().environment(model))
-        popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
-        self.popover = popover
+        let panel = MenuBarPanel(below: button, content: PanelView().environment(model)) { [weak self] in
+            self?.panel = nil
+            self?.model.setVisible(.panel, false)
+        }
+        self.panel = panel
         model.setVisible(.panel, true)
-    }
-
-    func popoverDidClose(_ notification: Notification) {
-        model.setVisible(.panel, false)
-        popover = nil
+        panel.show()
     }
 }
 

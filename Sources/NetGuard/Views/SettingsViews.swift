@@ -152,7 +152,6 @@ struct BrowserSetupView: View {
         }
         .padding(20)
         .frame(width: 500)
-        .tint(Theme.accent)
     }
 
     private func step<Control: View>(_ number: Int, _ title: String, _ detail: String, @ViewBuilder _ control: () -> Control) -> some View {
