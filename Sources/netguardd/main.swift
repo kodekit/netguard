@@ -15,6 +15,8 @@ func fail(_ message: String) -> Never {
     exit(1)
 }
 
+Privileges.dropPermanently()
+
 let arguments = CommandLine.arguments.dropFirst()
 func option(_ name: String) -> String? {
     guard let index = arguments.firstIndex(of: name), index + 1 < arguments.endIndex else { return nil }
@@ -37,6 +39,7 @@ case "serve":
         }
         sockets = (activated("DNSUDP"), activated("DNSTCP"))
     }
+    if let user = option("--user"), !Privileges.workAs(user) { fail("cannot work as \(user)") }
     let service = Service(store: store)
     service.start(udp: sockets.udp, tcp: sockets.tcp)
     dispatchMain()
@@ -67,7 +70,9 @@ case "status":
 
 case "probe":
     // The install script calls this before it changes any network setting.
-    exit(Probe.run(port: option("--port").flatMap(UInt16.init) ?? 53) ? 0 : 1)
+    // With --resolve it also proves that a real name gets an answer from the upstream resolver.
+    let port = option("--port").flatMap(UInt16.init) ?? 53
+    exit((option("--resolve").map { Probe.resolves($0, port: port) } ?? Probe.isRunning(port: port)) ? 0 : 1)
 
 case "explain":
     guard let domain = option("--domain") else { fail("--domain is required") }
@@ -80,7 +85,7 @@ case "bench":
 default:
     print("""
         netguardd \(NetGuardInfo.version)
-        usage: netguardd serve [--port N] | update [--force] [--compile-only] [--list ID] | status | probe [--port N] | explain --domain NAME | bench
+        usage: netguardd serve [--port N] [--user NAME] | update [--force] [--compile-only] [--list ID] | status | probe [--port N] [--resolve NAME] | explain --domain NAME | bench
                every command accepts --data FOLDER
         """)
     exit(arguments.isEmpty ? 0 : 1)

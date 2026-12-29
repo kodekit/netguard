@@ -42,12 +42,14 @@ echo "--- Install"
 check "install succeeds" 'sudo "$APP/Contents/Resources/service.sh" install "$USER" "$DATA" "$HELPER"'
 dns_settings
 "$HELPER" status
-check "service does not run as root" '[ "$(ps -o user= -p "$(pgrep -f "netguardd serve")" | tr -d " ")" = "$USER" ]'
+check "service works with user rights" '[ "$(ps -o user= -p "$(pgrep -f "netguardd serve")" | tr -d " ")" = "$USER" ]'
 check "system lookups reach NetGuard" '[ "$(lookup check.netguard.internal)" = 127.0.0.2 ]'
 check "ad domain is blocked" '[ -z "$(lookup doubleclick.net)" ]'
 check "normal domain resolves" '[ -n "$(lookup www.apple.com)" ]'
 check "curl reaches a normal site" 'curl -sS -o /dev/null --max-time 20 https://github.com'
-check "curl cannot reach an ad host" '! curl -s -o /dev/null --max-time 10 https://googleads.g.doubleclick.net'
+check "TCP lookup works" '[ -n "$(dig +tcp +short @127.0.0.1 www.apple.com)" ]'
+check "files belong to the user" '[ -z "$(find "$DATA" ! -user "$USER")" ]'
+check "curl cannt reach an ad host" '! curl -s -o /dev/null --max-time 10 https://googleads.g.doubleclick.net'
 
 echo "--- Crash recovery"
 sudo pkill -9 -f "netguardd serve"

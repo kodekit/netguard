@@ -4,7 +4,7 @@
 #   service.sh install USER DATA_FOLDER PATH_TO_NETGUARDD
 #   service.sh uninstall
 #
-# launchd opens port 53 on 127.0.0.1 and starts the service as USER, so no NetGuard process runs as root.
+# launchd opens port 53 on 127.0.0.1. The service works with the rights of USER; see Privileges.swift for the one exception.
 set -euo pipefail
 export PATH=/usr/bin:/bin:/usr/sbin:/sbin
 
@@ -14,6 +14,7 @@ SUPPORT="/Library/Application Support/NetGuard"
 BINARY="$SUPPORT/netguardd"
 BACKUP="$SUPPORT/previous-dns.tsv"
 LOCAL="127.0.0.1"
+TEST_NAME="www.apple.com"
 
 xml_escape() { sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g' <<<"$1"; }
 
@@ -60,9 +61,23 @@ restore_dns() {
     done
 }
 
+is_online() { [ "$ONLINE" = yes ]; }
+
+# Leaves the Mac as it was before the installation.
+give_up() {
+    local reason="$1"
+    uninstall_service
+    echo "$reason Your earlier DNS settings are in place." >&2
+    exit 1
+}
+
 install_service() {
     local user="$1" data="$2" source="$3"
     [ "$user" != "root" ] && id -u "$user" >/dev/null || { echo "Unknown user: $user" >&2; exit 1; }
+
+    # Checked with the settings that work now, before anything changes.
+    ONLINE=no
+    if dscacheutil -q host -a name "$TEST_NAME" | grep -q ip_address; then ONLINE=yes; fi
 
     mkdir -p "$SUPPORT"
     chown root:wheel "$SUPPORT"
@@ -82,8 +97,9 @@ install_service() {
         <string>serve</string>
         <string>--data</string>
         <string>$(xml_escape "$data")</string>
+        <string>--user</string>
+        <string>$(xml_escape "$user")</string>
     </array>
-    <key>UserName</key><string>$(xml_escape "$user")</string>
     <key>RunAtLoad</key><true/>
     <key>KeepAlive</key><true/>
     <key>ThrottleInterval</key><integer>1</integer>
@@ -112,14 +128,10 @@ PLIST
     chmod 644 "$PLIST"
     launchctl bootstrap system "$PLIST"
 
-    # Network settings change only after the service has answered a real query.
-    if ! "$BINARY" probe; then
-        stop_service
-        restore_dns
-        rm -f "$PLIST"
-        echo "The DNS service did not start. Your network settings were not changed." >&2
-        exit 1
-    fi
+    # Network settings change only after the service has resolved a real name.
+    # Without a network connection that test means nothing, so then it is enough that the service runs.
+    if ! "$BINARY" probe; then give_up "The DNS service did not start."; fi
+    if is_online && ! "$BINARY" probe --resolve "$TEST_NAME"; then give_up "The DNS service cannot reach your DNS resolver."; fi
 
     touch "$BACKUP"
     chmod 644 "$BACKUP"
@@ -133,7 +145,7 @@ PLIST
     done
     # The service reads the saved resolvers at start.
     launchctl kickstart -k "system/$LABEL"
-    "$BINARY" probe || { restore_dns; flush_cache; echo "The DNS service stopped answering. DNS was restored." >&2; exit 1; }
+    "$BINARY" probe || give_up "The DNS service stopped answering."
     flush_cache
 }
 

@@ -27,7 +27,7 @@ provisioning profile and notarization ([Apple forum](https://developer.apple.com
 only depends on `NetGuardCore`, so an extension can replace `DNSServer.swift` later and keep the rest.
 
 **launchd owns port 53.** The socket is opened by launchd ([launch_activate_socket](https://developer.apple.com/documentation/xpc/launch_activate_socket(_:_:_:)))
-and the service runs as the user. If it crashes, launchd keeps the socket and starts it again on the next query.
+and the service works with the user's rights. If it crashes, launchd keeps the socket and starts it again on the next query.
 
 **Compiled rule file.** Domains are 64-bit hashes in an open-addressing table that is mapped from disk. A decision takes
 microseconds and the table does not count as dirty memory. Damaged files are refused and DNS continues unfiltered.
@@ -39,6 +39,9 @@ so a VPN or a changed network shows as "Needs attention".
 
 ## Security and privacy
 
+- macOS blocks packets to the local network, where most DNS resolvers are, unless the sender is root or has a permission
+  ([TN3179](https://developer.apple.com/documentation/technotes/tn3179-understanding-local-network-privacy)). The service starts as root, switches its effective
+  user at once, and raises it only while it opens an upstream socket. Files are never opened as root.
 - The service listens on 127.0.0.1 only. Each upstream query uses a new random port and ID (RFC 5452).
 - The control socket is in a folder that only the user can open, and the peer's user ID is checked.
 - Lists need HTTPS, also after redirects. Size limits, a format check and a shrink check run before a list replaces the

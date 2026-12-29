@@ -22,7 +22,8 @@ final class DNSServer {
         var answer: (DNSMessage.Question, UnsafeBufferPointer<UInt8>, _ query: [UInt8]) -> [UInt8]?
         /// The current upstream resolvers, best first.
         var servers: () -> [String]
-        var upstreamHealth: (Bool) -> Void
+        /// Reports a failure in words, or nil after an answer.
+        var upstreamHealth: (String?) -> Void
     }
 
     private struct Pending {
@@ -50,6 +51,7 @@ final class DNSServer {
     private var timer: DispatchSourceTimer?
     /// The resolver that answered last. Asking it first avoids a delay on every query while another one is down.
     private var preferred: String?
+    private var lastError: String?
     private var tcpConnections = 0
     private let tcpQueue = DispatchQueue(label: "netguard.tcp", attributes: .concurrent)
     private var buffer = [UInt8](repeating: 0, count: 65535)
@@ -115,17 +117,12 @@ final class DNSServer {
         var attempt = attempt
         while attempt < Self.attempts, !servers.isEmpty, pending.count < Self.maximumPending {
             let server = servers[attempt % servers.count]
-            guard let fd = Sockets.connect(to: server, tcp: false) else {
-                attempt += 1
-                continue
-            }
-            Sockets.setNonBlocking(fd)
             let id = UInt16.random(in: .min ... .max)
             var message = query
             message[0] = UInt8(id >> 8)
             message[1] = UInt8(id & 0xFF)
-            guard write(fd, message, message.count) == message.count else {
-                close(fd)
+            guard let fd = Privileges.asRoot({ Self.open(server, sending: message) }) else {
+                lastError = String(cString: strerror(errno))
                 attempt += 1
                 continue
             }
@@ -139,8 +136,18 @@ final class DNSServer {
             startTimer()
             return
         }
-        handlers.upstreamHealth(false)
+        handlers.upstreamHealth(lastError ?? "no answer")
         send(query.withUnsafeBufferPointer { DNSMessage.failureReply(to: $0, question: question) }, to: client, length)
+    }
+
+    private static func open(_ server: String, sending message: [UInt8]) -> Int32? {
+        guard let fd = Sockets.connect(to: server, tcp: false) else { return nil }
+        Sockets.setNonBlocking(fd)
+        if write(fd, message, message.count) == message.count { return fd }
+        let error = errno
+        close(fd)
+        errno = error
+        return nil
     }
 
     private func receiveAnswer(_ fd: Int32) {
@@ -160,7 +167,8 @@ final class DNSServer {
         guard isValid else { return }                     // keep waiting for the real answer
         finish(fd)
         preferred = entry.server
-        handlers.upstreamHealth(true)
+        handlers.upstreamHealth(nil)
+        lastError = nil
         reply[0] = entry.query[0]
         reply[1] = entry.query[1]
         let replacement = reply.withUnsafeBufferPointer { handlers.answer(entry.question, $0, entry.query) }
@@ -242,8 +250,9 @@ final class DNSServer {
 
     private func exchange(_ query: [UInt8]) -> [UInt8]? {
         for server in queue.sync(execute: orderedServers).prefix(2) {
-            guard let fd = Sockets.connect(to: server, tcp: true, timeout: 4) else { continue }
+            guard let fd = queue.sync(execute: { Privileges.asRoot { Sockets.connect(to: server, tcp: true) } }) else { continue }
             defer { close(fd) }
+            guard Sockets.waitForConnection(fd, seconds: 4) else { continue }
             if Sockets.writeMessage(fd, query), let reply = Sockets.readMessage(fd),
                reply.count >= DNSMessage.headerSize, reply[0] == query[0], reply[1] == query[1] { return reply }
         }

@@ -106,7 +106,7 @@ final class AppModel {
         }
         guard status.rules > 0 else { return .attention("No filter rules are loaded. Update the filters.") }
         guard systemUsesNetGuard else { return .attention("macOS is not sending DNS queries to NetGuard. A VPN or a new network can cause this.") }
-        guard status.upstreamHealthy else { return .attention("The DNS resolver is not answering.") }
+        guard status.upstreamHealthy else { return .attention("The DNS resolver is not answering: \(status.upstreamError ?? "").") }
         return .protected
     }
 
@@ -412,7 +412,7 @@ final class AppModel {
             "State: \(stateTitle)",
             "Service installed: \(isInstalled), running: \(status != nil), version: \(status?.version ?? "none")",
             "macOS uses NetGuard for DNS: \(systemUsesNetGuard)",
-            "Resolver source: \(status?.upstreamOrigin ?? "none"), healthy: \(status?.upstreamHealthy ?? false)",
+            "Resolver source: \(status?.upstreamOrigin ?? "none"), error: \(status?.upstreamError ?? "none")",
             "DNS rules: \(report?.dnsRules ?? 0), Safari rules: \(report?.safariRules ?? 0), left out: \(report?.safariOmitted ?? 0)",
             "Safari extension enabled: \(safariEnabled), error: \(safariError ?? "none")",
         ] + settings.lists.filter(\.enabled).map { "List \($0.name): \(listStates[$0.id]?.ruleCount ?? 0) rules, error: \(listStates[$0.id]?.error ?? "none")" }

@@ -49,7 +49,8 @@ enum Sockets {
 
     /// Opens a socket connected to `server`, written as "address" or "address:port" ("[v6]:port" for IPv6).
     /// The kernel picks a random source port and drops packets from any other sender.
-    static func connect(to server: String, tcp: Bool, timeout: Int = 5) -> Int32? {
+    /// A TCP socket is returned while it is still connecting. Call `waitForConnection` before using it.
+    static func connect(to server: String, tcp: Bool) -> Int32? {
         guard let (host, port) = ResolverAddress.split(server) else { return nil }
         var hints = addrinfo()
         hints.ai_flags = AI_NUMERICHOST | AI_NUMERICSERV
@@ -59,7 +60,7 @@ enum Sockets {
         defer { freeaddrinfo(list) }
         let fd = socket(info.ai_family, info.ai_socktype, info.ai_protocol)
         guard fd >= 0 else { return nil }
-        if tcp { UnixSocket.setTimeout(fd, seconds: timeout) }
+        if tcp { setNonBlocking(fd) }
         #if canImport(Darwin)
         var on: Int32 = 1
         setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &on, 4)
@@ -67,8 +68,24 @@ enum Sockets {
         #else
         let result = Glibc.connect(fd, info.ai_addr, info.ai_addrlen)
         #endif
-        guard result == 0 else { close(fd); return nil }
+        guard result == 0 || (tcp && errno == EINPROGRESS) else {
+            let error = errno
+            close(fd)
+            errno = error
+            return nil
+        }
         return fd
+    }
+
+    static func waitForConnection(_ fd: Int32, seconds: Int) -> Bool {
+        var entry = pollfd(fd: fd, events: Int16(POLLOUT), revents: 0)
+        var error: Int32 = 0
+        var size = socklen_t(MemoryLayout<Int32>.size)
+        guard poll(&entry, 1, Int32(seconds * 1000)) == 1,
+              getsockopt(fd, SOL_SOCKET, SO_ERROR, &error, &size) == 0, error == 0 else { return false }
+        setBlocking(fd)
+        UnixSocket.setTimeout(fd, seconds: seconds)
+        return true
     }
 
     /// Reads one length-prefixed DNS message from a TCP socket.

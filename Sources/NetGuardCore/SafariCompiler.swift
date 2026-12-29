@@ -237,7 +237,8 @@ public final class SafariCompiler {
     }
 
     private static func hideRule<C: Collection>(_ selectors: C, condition: String) -> String where C.Element == String {
-        #"{"trigger":{"url-filter":".*"\#(condition)},"action":{"type":"css-display-none","selector":\#(quote(selectors.joined(separator: ", ")))}}"#
+        // Not ".*": WebKit applies such rules globally and ignores exceptions for them (https://bugs.webkit.org/show_bug.cgi?id=167423).
+        #"{"trigger":{"url-filter":"^https?://"\#(condition)},"action":{"type":"css-display-none","selector":\#(quote(selectors.joined(separator: ", ")))}}"#
     }
 
     // MARK: Helpers

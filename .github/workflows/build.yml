@@ -41,6 +41,15 @@ jobs:
           swiftc Tests/Integration/webkit_test.swift -o /tmp/webkit-test
           /tmp/webkit-test dist/NetGuard.app/Contents/MacOS/netguardd "$HOME/Library/Application Support/NetGuard/safari.json"
 
+      # Lets a reviewer without access to artifacts decode the pictures from the log. Test branches only.
+      - name: Print screenshots
+        if: always() && startsWith(github.ref, 'refs/heads/claude/')
+        run: |
+          for file in results/*.png; do
+            sips -s format jpeg -s formatOptions 80 "$file" --out /tmp/shot.jpg >/dev/null || continue
+            echo "SHOT $(basename "$file") $(base64 -i /tmp/shot.jpg | tr -d '\n')"
+          done
+
       - uses: actions/upload-artifact@v4
         if: always()
         with:

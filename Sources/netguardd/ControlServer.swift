@@ -61,7 +61,7 @@ final class ControlServer {
     private static func isTrusted(_ client: Int32) -> Bool {
         #if canImport(Darwin)
         var user = uid_t(), group = gid_t()
-        return getpeereid(client, &user, &group) == 0 && (user == getuid() || user == 0)
+        return getpeereid(client, &user, &group) == 0 && (user == Privileges.user || user == 0)
         #else
         return true                                       // The folder permissions are the only guard on Linux, a test platform.
         #endif

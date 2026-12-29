@@ -32,8 +32,9 @@ public struct ServiceStatus: Codable, Equatable {
     public var rules = 0
     public var upstreams: [String] = []
     public var upstreamOrigin = ""
-    /// False when the last queries to every resolver went unanswered.
-    public var upstreamHealthy = true
+    /// Set when no resolver answered the last query.
+    public var upstreamError: String?
+    public var upstreamHealthy: Bool { upstreamError == nil }
     public init() {}
 }
 

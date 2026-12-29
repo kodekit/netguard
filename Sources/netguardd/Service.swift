@@ -21,7 +21,7 @@ final class Service {
     private var log = RequestLog()
     private var statistics: Statistics
     private var statisticsChanged = false
-    private var upstreamHealthy = true
+    private var upstreamError: String?
     private var housekeeping: DispatchSourceTimer?
     private var terminationSources: [DispatchSourceSignal] = []
     private var updater: Process?
@@ -41,7 +41,7 @@ final class Service {
                 query: { [unowned self] in handle($0, $1) },
                 answer: { [unowned self] in inspect($0, $1, query: $2) },
                 servers: { [unowned self] in resolvers.servers },
-                upstreamHealth: { [unowned self] in upstreamHealthy = $0 }))
+                upstreamHealth: { [unowned self] in upstreamError = $0 }))
             server.start(udp: udp, tcp: tcp)
             startHousekeeping()
         }
@@ -122,7 +122,7 @@ final class Service {
         status.rules = ruleCount
         status.upstreams = resolvers.servers
         status.upstreamOrigin = resolvers.origin
-        status.upstreamHealthy = upstreamHealthy
+        status.upstreamError = upstreamError
         response.status = status
         return response
     }
