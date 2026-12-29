@@ -83,10 +83,7 @@ final class AppModel {
     func start() {
         try? store.createFolders()
         if !FileManager.default.fileExists(atPath: store.settingsURL.path) { try? store.save(settings) }
-        Task {
-            await refresh(checkSystem: true)
-            await reloadSafari()                              // the service may have updated lists while the app was closed
-        }
+        Task { await refresh(checkSystem: true) }
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in await self?.refresh(checkSystem: true) }
         }
@@ -184,6 +181,7 @@ final class AppModel {
             let states = store.loadListStates()
             if states != listStates { listStates = states }
             removeExpiredEntries()
+            await reloadSafariIfNeeded()
         }
         if before != state { onStateChange() }
     }
@@ -320,12 +318,18 @@ final class AppModel {
         do { try await Helper.run(arguments) } catch { errorMessage = error.localizedDescription }
         listStates = store.loadListStates()
         report = store.load(CompileReport.self, from: store.compileReportURL)
-        await reloadSafari()
         await refresh(checkSystem: true)
     }
 
-    func reloadSafari() async {
+    /// Safari needs several seconds of processor time to compile the rules, so this runs only when the file is new.
+    /// The service can also have written it while the app was closed.
+    private func reloadSafariIfNeeded() async {
+        let key = "safariRulesLoaded"
+        guard safariEnabled, let date = try? FileManager.default.attributesOfItem(atPath: store.safariRulesURL.path)[.modificationDate] as? Date,
+              date.timeIntervalSince1970 != UserDefaults.standard.double(forKey: key) else { return }
+        UserDefaults.standard.set(date.timeIntervalSince1970, forKey: key)
         safariError = await SafariBridge.reload()
+        if safariError != nil { UserDefaults.standard.removeObject(forKey: key) }
     }
 
     // MARK: Service
