@@ -21,16 +21,6 @@ quit_app() { for _ in $(seq 1 40); do pkill -x NetGuard || return 0; sleep 0.5; 
 
 ditto dist/NetGuard.app "$APP"
 
-echo "--- Blocked connections"
-# A firewall that refuses NetGuard's lookups, which run as root. macOS itself still gets answers, and loopback stays open.
-printf 'set skip on lo0\nblock return out quick proto udp to any port 53 user root\n' | sudo pfctl -q -ef - 2>/dev/null
-MESSAGE=$(sudo "$APP/Contents/Resources/service.sh" install "$USER" "$DATA" "$HELPER" 2>&1); RESULT=$?
-sudo pfctl -q -d; sudo pfctl -q -f /etc/pf.conf 2>/dev/null
-echo "$MESSAGE"
-check "a refused resolver stops the setup with a reason" '[ "$RESULT" != 0 ] && grep -q "cannot reach your DNS servers" <<<"$MESSAGE"'
-check "a failed setup leaves nothing behind" '[ ! -e "/Library/Application Support/NetGuard" ] && ! pgrep -f "netguardd serve" && [ -n "$(lookup www.apple.com)" ]'
-rm -rf "$DATA"
-
 # Servers entered by hand, and the first one never answers. They must stay in use, in this order, and come back at the end.
 NETWORK_DNS=$(scutil --dns | awk '/nameserver\[0\]/ { print $3; exit }')
 SERVERS="192.0.2.1 $NETWORK_DNS 9.9.9.9"
@@ -100,6 +90,21 @@ sudo launchctl bootstrap system /Library/LaunchDaemons/io.github.kodekit.netguar
 check "the next start of the Mac restores the DNS servers" 'within is_off'
 hold
 check "and protection can start again" 'within is_on'
+
+echo "--- A firewall blocks the service"
+# It refuses the service's lookups, which run as root. macOS itself still gets answers, and loopback stays open.
+firewall() { if [ "$1" = on ]; then printf 'set skip on lo0\nblock return out quick proto udp to any port 53 user root\n' | sudo pfctl -q -ef - 2>/dev/null
+    else sudo pfctl -q -d; sudo pfctl -q -f /etc/pf.conf 2>/dev/null; fi; }
+has_own_dns() { [ "$(dns_settings)" = "$BEFORE" ]; }
+firewall on
+lookup example.net >/dev/null
+check "the Mac gets its own DNS servers back" 'within has_own_dns'
+check "names still resolve" '[ -n "$(lookup www.wikipedia.org)" ]'
+"$HELPER" status
+check "the service says why" '"$HELPER" status | grep -q "\"connected\":false.*Connection refused"'
+shot blocked -page dashboard
+firewall off
+check "protection comes back by itself" 'within is_on'
 dns_settings
 "$HELPER" status
 check "service works with user rights" '[ "$(ps -o user= -p "$(pgrep -f "netguardd serve")" | tr -d " ")" = "$USER" ]'

@@ -15,10 +15,7 @@ SUPPORT="/Library/Application Support/NetGuard"
 BINARY="$SUPPORT/netguardd"
 SCRIPT="$SUPPORT/service.sh"
 BACKUP="$SUPPORT/previous-dns.tsv"
-# Exists once an installation has passed its test. Before that, the service must not change network settings.
-READY="$SUPPORT/ready"
 LOCAL="127.0.0.1"
-TEST_NAME="www.apple.com"
 
 xml_escape() { sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g' <<<"$1"; }
 
@@ -65,8 +62,6 @@ restore_dns() {
     done
 }
 
-is_online() { [ "$ONLINE" = yes ]; }
-
 # Remembers the DNS servers of each network service. The service forwards to them, and removing NetGuard restores them.
 save_dns() {
     touch "$BACKUP"
@@ -93,14 +88,9 @@ install_service() {
     local user="$1" data="$2" source="$3"
     [ "$user" != "root" ] && id -u "$user" >/dev/null || { echo "Unknown user: $user" >&2; exit 1; }
 
-    # Checked with the settings that work now, before anything changes.
-    ONLINE=no
-    if dscacheutil -q host -a name "$TEST_NAME" | grep -q ip_address; then ONLINE=yes; fi
-
     mkdir -p "$SUPPORT"
     chown root:wheel "$SUPPORT"
     chmod 755 "$SUPPORT"
-    rm -f "$READY"
     stop_service
     save_dns
     # The service runs this copy as root, so only root may be able to change it.
@@ -150,19 +140,12 @@ PLIST
     chmod 644 "$PLIST"
     launchctl bootstrap system "$PLIST"
 
-    # Network settings change only after the service has resolved a real name.
-    # Without a network connection that test means nothing, so then it is enough that the service runs.
+    # Network settings do not change here. The service does that while the app is open, once it reaches the DNS servers.
     if ! "$BINARY" probe; then give_up "The DNS service did not start."; fi
-    if is_online && ! reason=$("$BINARY" probe --resolve "$TEST_NAME" --data "$data"); then
-        give_up "NetGuard cannot reach your DNS servers ($reason). A firewall, VPN or filter app may block it. Allow “netguardd” there and try again."
-    fi
-
-    touch "$READY"                                        # the service connects within a second if the app is open
 }
 
 # macOS asks NetGuard from now on. Servers that the user entered while the app was closed are saved first.
 connect() {
-    [ -f "$READY" ] || exit 3
     save_dns
     network_services | while IFS= read -r service; do
         [ "$(dns_of "$service")" = "$LOCAL" ] || networksetup -setdnsservers "$service" "$LOCAL"
@@ -172,14 +155,12 @@ connect() {
 
 # macOS asks the user's own servers again.
 disconnect() {
-    [ -f "$READY" ] || exit 3
     restore_dns
     flush_cache
 }
 
 uninstall_service() {
     # DNS first, so that the Mac is never left pointing at a stopped service.
-    rm -f "$READY"
     restore_dns
     stop_service
     restore_dns                                           # in case the service was connecting at that moment

@@ -26,9 +26,11 @@ final class DNSServer {
         var upstreamHealth: (String?) -> Void
     }
 
+    /// Takes the answer, or our own failure message when no resolver gave one.
+    private typealias Deliver = (_ reply: [UInt8], _ isAnswer: Bool) -> Void
+
     private struct Pending {
-        var client: sockaddr_storage
-        var clientLength: socklen_t
+        var deliver: Deliver
         var query: [UInt8]                                // with the client's original ID
         var question: DNSMessage.Question
         var id: UInt16                                    // random ID used upstream
@@ -96,7 +98,7 @@ final class DNSServer {
                 guard let question = DNSMessage.parseQuery(bytes) else { return }
                 switch handlers.query(question, bytes) {
                 case .reply(let reply): send(reply, to: client, length)
-                case .forward: forward(query, question, client, length, attempt: 0)
+                case .forward: forward(query, question, attempt: 0) { [unowned self] reply, _ in send(reply, to: client, length) }
                 }
             }
         }
@@ -113,8 +115,7 @@ final class DNSServer {
 
     /// Each query gets its own socket. A random port plus a random ID makes forged answers impractical (RFC 5452).
     private func forward(
-        _ query: [UInt8], _ question: DNSMessage.Question, _ client: sockaddr_storage, _ length: socklen_t, attempt: Int,
-        refusal: [UInt8]? = nil
+        _ query: [UInt8], _ question: DNSMessage.Question, attempt: Int, refusal: [UInt8]? = nil, deliver: @escaping Deliver
     ) {
         let servers = orderedServers()
         var attempt = attempt
@@ -133,7 +134,7 @@ final class DNSServer {
             source.setEventHandler { [unowned self] in receiveAnswer(fd) }
             source.setCancelHandler { close(fd) }
             pending[fd] = Pending(
-                client: client, clientLength: length, query: query, question: question, id: id, attempt: attempt,
+                deliver: deliver, query: query, question: question, id: id, attempt: attempt,
                 server: server, refusal: refusal, deadline: .now() + Self.attemptTimeout, source: source)
             source.resume()
             startTimer()
@@ -143,7 +144,14 @@ final class DNSServer {
         if refusal == nil { handlers.upstreamHealth(problems.sorted { $0.key < $1.key }.map { "\($0.key): \($0.value)" }.joined(separator: ", ")) }
         var reply = refusal ?? query.withUnsafeBufferPointer { DNSMessage.failureReply(to: $0, question: question) }
         (reply[0], reply[1]) = (query[0], query[1])
-        send(reply, to: client, length)
+        deliver(reply, refusal != nil)
+    }
+
+    /// Asks the resolvers for a name that always exists and reports whether any of them answered.
+    func checkUpstream(_ done: @escaping (Bool) -> Void) {
+        let query = DNSMessage.query(name: NetGuardInfo.testName, id: 0)
+        guard let question = query.withUnsafeBufferPointer(DNSMessage.parseQuery) else { return done(false) }
+        forward(query, question, attempt: 0) { done($1) }
     }
 
     private static func open(_ server: String, sending message: [UInt8]) -> Int32? {
@@ -184,7 +192,7 @@ final class DNSServer {
         reply[0] = entry.query[0]
         reply[1] = entry.query[1]
         let replacement = reply.withUnsafeBufferPointer { handlers.answer(entry.question, $0, entry.query) }
-        send(replacement ?? reply, to: entry.client, entry.clientLength)
+        entry.deliver(replacement ?? reply, true)
     }
 
     private func orderedServers() -> [String] {
@@ -202,7 +210,7 @@ final class DNSServer {
         finish(fd)
         problems[entry.server] = problem
         if preferred == entry.server { preferred = nil }
-        forward(entry.query, entry.question, entry.client, entry.clientLength, attempt: entry.attempt + 1, refusal: entry.refusal)
+        forward(entry.query, entry.question, attempt: entry.attempt + 1, refusal: entry.refusal, deliver: entry.deliver)
     }
 
     /// Starts again with the first resolver, after the network or the settings changed.

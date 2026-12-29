@@ -38,6 +38,8 @@ public struct ServiceStatus: Codable, Equatable {
     public var upstreamOrigin = ""
     /// Set when no resolver answered the last query.
     public var upstreamError: String?
+    /// Whether macOS uses NetGuard. False while no DNS server can be reached through it, so that the Mac keeps working DNS.
+    public var connected = false
     public var upstreamHealthy: Bool { upstreamError == nil }
     public init() {}
 }
@@ -56,6 +58,8 @@ public enum NetGuardInfo {
     public static let bundleID = "io.github.kodekit.netguard"
     /// The service answers this name itself. When macOS resolves it, system DNS really goes through NetGuard.
     public static let probeName = "check.netguard.internal"
+    /// Asked at the user's own DNS servers to find out whether they can be reached.
+    public static let testName = "www.apple.com"
     public static let probeAddress: [UInt8] = [127, 0, 0, 2]
 }
 

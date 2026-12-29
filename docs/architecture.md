@@ -38,6 +38,9 @@ a crash or a force quit. The service and the browser helpers wait for that witho
 macOS to NetGuard. When it ends, the service puts the user's DNS servers back and stops. The app wakes it with a packet to port 53, where
 launchd still listens, so no password is needed. After a power cut, launchd starts the service at boot, finds no app and restores the servers.
 
+**Working DNS comes before filtering.** The service points macOS to itself only after it has reached the user's DNS servers. When it loses
+them, for example because a firewall refuses it, macOS gets its own servers back, the app names the reason, and the service keeps trying.
+
 **No cache.** macOS already caches answers. A second cache would only make allow rules slower to take effect. When a rule changes, the
 service asks `mDNSResponder` to drop its cache, so Block and Allow work at once.
 
