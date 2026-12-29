@@ -1,0 +1,102 @@
+#!/bin/bash
+# Installs NetGuard for real, checks system-wide blocking, takes screenshots, then uninstalls and checks the clean-up.
+# It changes the DNS settings of the machine, so it is meant for a throwaway CI runner.
+#
+#   scripts/system-test.sh OUTPUT_FOLDER
+set -uo pipefail
+cd "$(dirname "$0")/.."
+OUT="$1"; mkdir -p "$OUT"
+APP="/Applications/NetGuard.app"
+DATA="$HOME/Library/Application Support/NetGuard"
+HELPER="$APP/Contents/MacOS/netguardd"
+FAILED=0
+[ "${CI:-}" = "true" ] || { echo "Refusing to run outside CI." >&2; exit 2; }
+
+check() { if eval "$2"; then echo "ok    $1"; else echo "FAIL  $1"; FAILED=$((FAILED + 1)); fi; }
+lookup() { dscacheutil -q host -a name "$1" | awk '/^ip_address/ { print $2; exit }'; }
+dns_settings() { networksetup -listallnetworkservices | tail -n +2 | sed 's/^\*//' | while IFS= read -r s; do echo "$s: $(networksetup -getdnsservers "$s" | tr '\n' ' ')"; done; }
+
+ditto dist/NetGuard.app "$APP"
+BEFORE="$(dns_settings)"
+echo "--- DNS before"; echo "$BEFORE"
+
+echo "--- Download and compile the real lists"
+/usr/bin/time -l "$HELPER" update --force 2>"$OUT/update-usage.txt" || FAILED=$((FAILED + 1))
+grep -E "real|maximum resident" "$OUT/update-usage.txt"
+"$HELPER" bench
+cat "$DATA/lists.json"; echo
+
+echo "--- Screens before setup"
+swiftc -O scripts/window-shot.swift -o /tmp/window-shot
+shot() { # name, then app arguments
+    local name="$1"; shift
+    open -n "$APP" --args "$@"
+    sleep "${WAIT:-6}"
+    /tmp/window-shot "$OUT/$name.png" || { echo "FAIL  screenshot $name"; FAILED=$((FAILED + 1)); }
+    LAST_PID=$(pgrep -x NetGuard | tail -1)
+    [ "${KEEP:-}" = 1 ] || { pkill -x NetGuard; sleep 1; }
+}
+shot 00-first-start -page dashboard
+
+echo "--- Install"
+check "install succeeds" 'sudo "$APP/Contents/Resources/service.sh" install "$USER" "$DATA" "$HELPER"'
+dns_settings
+"$HELPER" status
+check "service does not run as root" '[ "$(ps -o user= -p "$(pgrep -f "netguardd serve")" | tr -d " ")" = "$USER" ]'
+check "system lookups reach NetGuard" '[ "$(lookup check.netguard.internal)" = 127.0.0.2 ]'
+check "ad domain is blocked" '[ -z "$(lookup doubleclick.net)" ]'
+check "normal domain resolves" '[ -n "$(lookup www.apple.com)" ]'
+check "curl reaches a normal site" 'curl -sS -o /dev/null --max-time 20 https://github.com'
+check "curl cannot reach an ad host" '! curl -s -o /dev/null --max-time 10 https://googleads.g.doubleclick.net'
+
+echo "--- Crash recovery"
+sudo pkill -9 -f "netguardd serve"
+check "lookups survive a crash" '[ -n "$(lookup www.wikipedia.org)" ] && [ "$(lookup check.netguard.internal)" = 127.0.0.2 ]'
+
+echo "--- Traffic for the log"
+for name in ad.doubleclick.net pagead2.googlesyndication.com www.google-analytics.com static.ads-twitter.com \
+    connect.facebook.net bat.bing.com cdn.taboola.com widgets.outbrain.com securepubads.g.doubleclick.net sb.scorecardresearch.com \
+    www.googletagmanager.com static.hotjar.com api.mixpanel.com c.amazon-adsystem.com ads.pubmatic.com \
+    github.com www.wikipedia.org swift.org developer.apple.com news.ycombinator.com; do lookup "$name" >/dev/null; done
+for _ in 1 2 3; do dig +short @127.0.0.1 ad.doubleclick.net >/dev/null; dig +short @127.0.0.1 cdn.taboola.com >/dev/null; done
+
+"$HELPER" status
+cat > /tmp/edit.py <<'PY'
+import json, os, sys, time, uuid
+path = os.path.expanduser("~/Library/Application Support/NetGuard/settings.json")
+s = json.load(open(path)) if os.path.exists(path) else {}
+now = time.time()
+s["userRules"] = [{"id": str(uuid.uuid4()).upper(), "text": t, "enabled": e, "modified": now} for t, e in
+                  [("||telemetry.example.com^", True), ("@@||bat.bing.com^", True), ("news.example.org##.sponsored", True), ("||old-tracker.example.net^", False)]]
+s["allowlist"] = [{"id": str(uuid.uuid4()).upper(), "domain": "connect.facebook.net", "includeSubdomains": True, "scope": "dns"},
+                  {"id": str(uuid.uuid4()).upper(), "domain": "example.org", "includeSubdomains": True, "scope": "site", "expires": now + 86400}]
+json.dump(s, open(path, "w"))
+PY
+python3 /tmp/edit.py
+"$HELPER" update --compile-only
+check "user allow rule wins" '[ -n "$(dig +short @127.0.0.1 bat.bing.com)" ]'
+
+echo "--- Screens"
+for page in dashboard filters rules allowlist log dns privacy settings; do shot "$page" -page "$page"; done
+KEEP=1 shot panel -page dashboard -showPanel YES
+echo "app with window:  $(ps -o rss=,%cpu= -p "$LAST_PID")"
+footprint -p "$LAST_PID" 2>/dev/null | grep -m1 -i footprint
+DAEMON=$(pgrep -f "netguardd serve")
+echo "DNS service:      $(ps -o rss=,%cpu=,time= -p "$DAEMON")"
+footprint -p "$DAEMON" 2>/dev/null | grep -m1 -i footprint
+sleep 5; echo "DNS service idle: $(ps -o rss=,%cpu=,time= -p "$DAEMON")"
+pkill -x NetGuard
+
+echo "--- Safari extension"
+pluginkit -m -v -i io.github.kodekit.netguard.safari
+/usr/bin/log show --last 5m --predicate 'process == "NetGuardSafari" OR eventMessage CONTAINS "netguard.safari"' --style compact 2>/dev/null | tail -15
+
+echo "--- Uninstall"
+check "uninstall succeeds" 'sudo "$APP/Contents/Resources/service.sh" uninstall'
+check "DNS settings are restored" '[ "$(dns_settings)" = "$BEFORE" ]'
+check "nothing is left in system folders" '[ ! -e "/Library/Application Support/NetGuard" ] && [ ! -e /Library/LaunchDaemons/io.github.kodekit.netguard.dns.plist ]'
+check "no process is left" '! pgrep -f "netguardd serve"'
+check "network works after removal" 'curl -sS -o /dev/null --max-time 20 https://github.com'
+
+echo; echo "$FAILED failed"
+[ "$FAILED" = 0 ]

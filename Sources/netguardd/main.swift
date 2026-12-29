@@ -1,0 +1,87 @@
+import CLaunch
+import Foundation
+import NetGuardCore
+
+// One binary does three jobs, so memory used while compiling lists is returned to the system when that process ends:
+//   netguardd serve   answers DNS queries (started by launchd)
+//   netguardd update  downloads lists, compiles rules and tells the service to reload
+//   netguardd bench   measures lookups on the compiled rules
+
+setvbuf(stdout, nil, _IOLBF, 0)
+signal(SIGPIPE, SIG_IGN)
+
+func fail(_ message: String) -> Never {
+    FileHandle.standardError.write(Data("netguardd: \(message)\n".utf8))
+    exit(1)
+}
+
+let arguments = CommandLine.arguments.dropFirst()
+func option(_ name: String) -> String? {
+    guard let index = arguments.firstIndex(of: name), index + 1 < arguments.endIndex else { return nil }
+    return arguments[index + 1]
+}
+let store = option("--data").map { DataStore(root: URL(fileURLWithPath: $0, isDirectory: true)) } ?? .standard
+
+switch arguments.first {
+case "serve":
+    let sockets: (udp: Int32, tcp: Int32)
+    if let port = option("--port").flatMap(UInt16.init) {
+        guard let bound = try? Sockets.listen(port: port) else { fail("cannot listen on 127.0.0.1:\(port)") }
+        sockets = bound
+    } else {
+        func activated(_ name: String) -> Int32 {
+            var fd: Int32 = -1
+            let count = netguard_activate_socket(name, &fd, 1)
+            guard count == 1 else { fail("launchd did not provide socket \(name) (\(count))") }
+            return fd
+        }
+        sockets = (activated("DNSUDP"), activated("DNSTCP"))
+    }
+    let service = Service(store: store)
+    service.start(udp: sockets.udp, tcp: sockets.tcp)
+    dispatchMain()
+
+case "update":
+    let settings = store.loadSettings()
+    do {
+        if !arguments.contains("--compile-only") {
+            let only = option("--list")
+            let lists = settings.lists.filter { only == nil || $0.id == only }
+            _ = try await FilterUpdater(store: store).update(
+                lists, intervalHours: settings.updateIntervalHours, force: arguments.contains("--force"))
+        }
+        let report = try RuleCompiler.compile(store, settings: settings)
+        print("DNS rules: \(report.dnsRules)  Safari rules: \(report.safariRules)  left out: \(report.safariOmitted)")
+        _ = try? ControlClient.send(ControlRequest(.reload), to: store)
+    } catch {
+        fail(error.localizedDescription)
+    }
+
+case "status":
+    do {
+        let response = try ControlClient.send(ControlRequest(.status), to: store)
+        print(String(decoding: try DataStore.encoder.encode(response.status), as: UTF8.self))
+    } catch {
+        fail("the service is not running")
+    }
+
+case "probe":
+    // The install script calls this before it changes any network setting.
+    exit(Probe.run(port: option("--port").flatMap(UInt16.init) ?? 53) ? 0 : 1)
+
+case "explain":
+    guard let domain = option("--domain") else { fail("--domain is required") }
+    let policy = Policy(settings: store.loadSettings(), ruleSet: try? DNSRuleSet(contentsOf: store.dnsRulesURL))
+    print(String(decoding: try DataStore.encoder.encode(policy.decide(domain)), as: UTF8.self))
+
+case "bench":
+    Benchmark.run(store)
+
+default:
+    print("""
+        netguardd \(NetGuardInfo.version)
+        usage: netguardd serve [--port N] | update [--force] [--compile-only] [--list ID] | status | probe [--port N] | explain --domain NAME | bench
+               every command accepts --data FOLDER
+        """)
+    exit(arguments.isEmpty ? 0 : 1)
+}
