@@ -41,6 +41,7 @@ struct AllowlistView: View {
             }
             .contextMenu(forSelectionType: UUID.self) { ids in Button("Remove", role: .destructive) { remove(ids) } }
             .onDeleteCommand { remove(selection) }
+            .panelTable()
             .overlay {
                 if model.settings.allowlist.isEmpty {
                     ContentUnavailableView("Nothing allowed yet", systemImage: "checkmark.circle", description: Text("Add a domain when a site does not work."))

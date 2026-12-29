@@ -30,11 +30,12 @@ echo "--- Screens before setup"
 swiftc -O scripts/window-shot.swift -o /tmp/window-shot
 shot() { # name, then app arguments
     local name="$1"; shift
+    while pgrep -x NetGuard >/dev/null; do sleep 0.5; done
     open -n "$APP" --args "$@"
     sleep "${WAIT:-6}"
     /tmp/window-shot "$OUT/$name.png" || { echo "FAIL  screenshot $name"; FAILED=$((FAILED + 1)); }
     LAST_PID=$(pgrep -x NetGuard | tail -1)
-    [ "${KEEP:-}" = 1 ] || { pkill -x NetGuard; sleep 1; }
+    [ "${KEEP:-}" = 1 ] || { pkill -x NetGuard; sleep 2; }
 }
 shot 00-first-start -page dashboard
 
@@ -47,9 +48,11 @@ check "system lookups reach NetGuard" '[ "$(lookup check.netguard.internal)" = 1
 check "ad domain is blocked" '[ -z "$(lookup doubleclick.net)" ]'
 check "normal domain resolves" '[ -n "$(lookup www.apple.com)" ]'
 check "curl reaches a normal site" 'curl -sS -o /dev/null --max-time 20 https://github.com'
-check "TCP lookup works" '[ -n "$(dig +tcp +short @127.0.0.1 www.apple.com)" ]'
+# Some resolvers, such as the one of the virtual machine, do not offer TCP. dns_service_test.py covers TCP in any case.
+UPSTREAM=$("$HELPER" status | sed -E 's/.*"upstreams":\["([^"]+)".*/\1/')
+[ -z "$(dig +tcp +short +time=3 +tries=1 "@$UPSTREAM" www.apple.com 2>/dev/null | grep -v '^;')" ] || check "TCP lookup works" '[ -n "$(dig +tcp +short @127.0.0.1 www.apple.com)" ]'
 check "files belong to the user" '[ -z "$(find "$DATA" ! -user "$USER")" ]'
-check "curl cannt reach an ad host" '! curl -s -o /dev/null --max-time 10 https://googleads.g.doubleclick.net'
+check "curl cannot reach an ad host" '! curl -s -o /dev/null --max-time 10 https://googleads.g.doubleclick.net'
 
 echo "--- Crash recovery"
 sudo pkill -9 -f "netguardd serve"
@@ -80,7 +83,9 @@ check "user allow rule wins" '[ -n "$(dig +short @127.0.0.1 bat.bing.com)" ]'
 
 echo "--- Screens"
 for page in dashboard filters rules allowlist log dns privacy settings; do shot "$page" -page "$page"; done
-KEEP=1 shot panel -page dashboard -showPanel YES
+shot panel -showPanel YES
+KEEP=1 shot dashboard-last -page dashboard
+rm -f "$OUT/dashboard-last.png"
 echo "app with window:  $(ps -o rss=,%cpu= -p "$LAST_PID")"
 footprint -p "$LAST_PID" 2>/dev/null | grep -m1 -i footprint
 DAEMON=$(pgrep -f "netguardd serve")
@@ -88,6 +93,8 @@ echo "DNS service:      $(ps -o rss=,%cpu=,time= -p "$DAEMON")"
 footprint -p "$DAEMON" 2>/dev/null | grep -m1 -i footprint
 sleep 5; echo "DNS service idle: $(ps -o rss=,%cpu=,time= -p "$DAEMON")"
 pkill -x NetGuard
+
+check "the app did not crash" '! ls "$HOME/Library/Logs/DiagnosticReports" 2>/dev/null | grep -i netguard'
 
 echo "--- Safari extension"
 pluginkit -m -v -i io.github.kodekit.netguard.safari

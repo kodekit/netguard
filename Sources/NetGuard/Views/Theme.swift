@@ -82,6 +82,17 @@ struct SettingToggle: View {
     }
 }
 
+extension View {
+    /// Gives tables the same surface as cards.
+    func panelTable() -> some View {
+        scrollContentBackground(.hidden)
+            .alternatingRowBackgrounds(.disabled)
+            .background(Theme.panel)
+            .clipShape(.rect(cornerRadius: 12))
+            .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(Theme.border) }
+    }
+}
+
 struct SectionTitle: View {
     var text: String
     init(_ text: String) { self.text = text }

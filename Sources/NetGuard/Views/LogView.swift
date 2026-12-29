@@ -41,6 +41,7 @@ struct LogView: View {
                 .width(90)
                 TableColumn("Reason") { Text($0.decision.source ?? "No rule matched").foregroundStyle(Theme.secondary).lineLimit(1) }.width(min: 120, ideal: 170)
             }
+            .panelTable()
             .overlay {
                 if rows.isEmpty {
                     ContentUnavailableView("No entries", systemImage: "list.bullet.rectangle", description: Text(

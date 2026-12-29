@@ -6,7 +6,7 @@ func netGuardWindows() -> [(Int, CGFloat)] {
     let info = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
     return info.filter { $0[kCGWindowOwnerName as String] as? String == "NetGuard" }.compactMap { window in
         guard let number = window[kCGWindowNumber as String] as? Int,
-              let bounds = window[kCGWindowBounds as String] as? [String: CGFloat], let height = bounds["Height"], height > 100 else { return nil }
+              let bounds = window[kCGWindowBounds as String] as? [String: CGFloat], let height = bounds["Height"], height > 200 else { return nil }
         return (number, height)
     }
 }

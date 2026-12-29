@@ -23,8 +23,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
 
         let wasStartedAtLogin = NSAppleEventManager.shared().currentAppleEvent?
             .paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue == keyAELaunchedAsLogInItem
-        if !wasStartedAtLogin { showWindow() }
-        if UserDefaults.standard.bool(forKey: "showPanel") { togglePanel() }
+        if UserDefaults.standard.bool(forKey: "showPanel") {
+            // For screenshots: NetGuard -showPanel YES
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { self.togglePanel() }
+        } else if !wasStartedAtLogin {
+            showWindow()
+        }
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
@@ -56,14 +60,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
             window.backgroundColor = NSColor(Theme.background)
             window.contentMinSize = NSSize(width: 980, height: 660)
             window.delegate = self
-            window.contentView = NSHostingView(rootView: MainView().environment(model))
+            let content = NSHostingView(rootView: MainView().environment(model))
+            content.sizingOptions = []                        // the user sizes the window, not its content
+            window.contentView = content
             window.center()
             window.setFrameAutosaveName("Main")
             self.window = window
         }
         NSApp.setActivationPolicy(.regular)
         window?.makeKeyAndOrderFront(nil)
-        NSApp.activate()
+        // The change to a regular app takes effect after this event, and activation works only then.
+        DispatchQueue.main.async { NSApp.activate(ignoringOtherApps: true) }
         model.setVisible(.window, true)
     }
 

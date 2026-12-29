@@ -55,6 +55,7 @@ struct RulesView: View {
                 editing = model.settings.userRules.first { ids.contains($0.id) }
             }
             .onDeleteCommand { remove(selection) }
+            .panelTable()
             .overlay {
                 if model.settings.userRules.isEmpty {
                     ContentUnavailableView("No rules yet", systemImage: "checklist", description: Text("Create a rule, or make one from an entry in the Blocking Log."))

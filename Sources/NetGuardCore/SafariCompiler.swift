@@ -237,8 +237,9 @@ public final class SafariCompiler {
     }
 
     private static func hideRule<C: Collection>(_ selectors: C, condition: String) -> String where C.Element == String {
-        // Not ".*": WebKit applies such rules globally and ignores exceptions for them (https://bugs.webkit.org/show_bug.cgi?id=167423).
-        #"{"trigger":{"url-filter":"^https?://"\#(condition)},"action":{"type":"css-display-none","selector":\#(quote(selectors.joined(separator: ", ")))}}"#
+        // Limited to document loads. Otherwise every image on a page applies the rule again, after an exception
+        // for the page has cancelled it (https://bugs.webkit.org/show_bug.cgi?id=167423).
+        #"{"trigger":{"url-filter":"^https?://"\#(condition),"resource-type":["document"]},"action":{"type":"css-display-none","selector":\#(quote(selectors.joined(separator: ", ")))}}"#
     }
 
     // MARK: Helpers

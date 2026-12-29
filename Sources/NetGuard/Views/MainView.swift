@@ -88,7 +88,7 @@ private struct Sidebar: View {
             status
         }
         .padding(12)
-        .frame(width: 224)
+        .frame(width: 240)
         .background(Theme.sidebar)
     }
 

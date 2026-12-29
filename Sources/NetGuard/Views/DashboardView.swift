@@ -25,12 +25,12 @@ struct DashboardView: View {
                 activity.frame(maxWidth: .infinity)
                 topDomains.frame(width: 300)
             }
-            .frame(minHeight: 190, maxHeight: .infinity)
+            .frame(maxHeight: .infinity)
             HStack(spacing: 14) {
                 lists.frame(maxWidth: .infinity)
                 actions.frame(width: 348)
             }
-            .frame(height: 210)
+            .frame(height: 194)
         }
     }
 
@@ -67,7 +67,7 @@ struct DashboardView: View {
             }
         }
         .padding(.horizontal, 22)
-        .frame(height: 92)
+        .frame(height: 86)
         .background {
             RoundedRectangle(cornerRadius: 12).fill(LinearGradient(
                 colors: [model.stateColor.opacity(0.28), Theme.panel, Theme.accentDeep.opacity(0.8)], startPoint: .leading, endPoint: .trailing))
@@ -137,9 +137,9 @@ struct DashboardView: View {
     }
 
     private var topDomains: some View {
-        let top = model.statistics.topDomains(6)
+        let top = model.statistics.topDomains(5)
         return Card {
-            VStack(alignment: .leading, spacing: 11) {
+            VStack(alignment: .leading, spacing: 9) {
                 Button { model.logSearch = ""; model.page = .log } label: {
                     HStack {
                         SectionTitle("Top Blocked Domains")
@@ -169,7 +169,7 @@ struct DashboardView: View {
     private var lists: some View {
         let lists = model.settings.lists
         return Card {
-            VStack(alignment: .leading, spacing: 9) {
+            VStack(alignment: .leading, spacing: 8) {
                 HStack {
                     SectionTitle("Active Filter Lists")
                     Text("\(lists.filter(\.enabled).count)/\(lists.count)")
@@ -178,7 +178,7 @@ struct DashboardView: View {
                     Button("Manage") { model.page = .filters }
                 }
                 ScrollView {
-                    VStack(spacing: 7) {
+                    VStack(spacing: 5) {
                         ForEach(lists) { list in
                             HStack {
                                 Toggle(list.name, isOn: Binding(get: { list.enabled }, set: { model.setList(list, enabled: $0) }))
