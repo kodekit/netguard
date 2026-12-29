@@ -31,6 +31,10 @@ jobs:
           swiftc Tests/Integration/webkit_test.swift -o /tmp/webkit-test
           dist/NetGuard.app/Contents/MacOS/netguardd update --data /tmp/lists
           /tmp/webkit-test dist/NetGuard.app/Contents/MacOS/netguardd /tmp/lists/safari.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NetGuard-app
+          path: dist/*.zip
 
   system:
     name: Install, block, uninstall, screenshots
@@ -55,7 +59,5 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: NetGuard
-          path: |
-            dist/*.zip
-            results
+          name: test-results
+          path: results

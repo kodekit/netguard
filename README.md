@@ -7,6 +7,8 @@ A native ad, tracker and malicious domain blocker for macOS 26 (Tahoe) on Intel 
 | System DNS | Blocks listed domains for every app on the Mac | See URLs or hide page elements |
 | Safari content blocker | Blocks requests by URL and hides page elements | Work in other browsers |
 
+![Dashboard](docs/screenshots/dashboard.jpg)
+
 Everything runs on your Mac. There is no account, no analytics and no NetGuard server.
 
 ## Install
