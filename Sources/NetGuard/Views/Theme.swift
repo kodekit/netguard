@@ -1,31 +1,34 @@
 import NetGuardCore
 import SwiftUI
 
-/// Colours and shared building blocks. Everything is a flat fill or one static gradient: no blur, shadow or animation.
+/// Colours and shared building blocks: black with the grays and system colours of macOS in dark mode.
+/// Everything is a flat fill. Live glass would redraw with whatever is behind the window.
 enum Theme {
-    static let background = Color(red: 0.043, green: 0.047, blue: 0.090)
-    static let sidebar = Color(red: 0.063, green: 0.063, blue: 0.129)
-    static let panel = Color(red: 0.078, green: 0.086, blue: 0.145)
-    static let raised = Color(red: 0.110, green: 0.118, blue: 0.192)
-    static let border = Color(red: 0.176, green: 0.184, blue: 0.286)
-    static let accent = Color(red: 0.545, green: 0.361, blue: 0.965)
-    static let accentDeep = Color(red: 0.255, green: 0.176, blue: 0.510)
-    static let secondary = Color(red: 0.690, green: 0.702, blue: 0.796)
-    static let green = Color(red: 0.204, green: 0.827, blue: 0.392)
-    static let pink = Color(red: 0.984, green: 0.443, blue: 0.522)
-    static let blue = Color(red: 0.302, green: 0.690, blue: 0.984)
-    static let orange = Color(red: 0.980, green: 0.659, blue: 0.231)
+    static let background = Color.black
+    static let sidebar = Color(white: 0.085)
+    static let panel = Color(white: 0.085)
+    static let raised = Color(white: 0.155)
+    static let border = Color(white: 1, opacity: 0.09)
+    /// The colour that the user chose in System Settings.
+    static let accent = Color(nsColor: .controlAccentColor)
+    static let secondary = Color(white: 0.63)
+    static let green = Color(nsColor: .systemGreen)
+    static let red = Color(nsColor: .systemRed)
+    static let blue = Color(nsColor: .systemBlue)
+    static let orange = Color(nsColor: .systemOrange)
+    static let radius: CGFloat = 16
 }
 
 struct Card<Content: View>: View {
     var padding: CGFloat = 16
+    var fill = Theme.panel
     @ViewBuilder var content: Content
 
     var body: some View {
         content
             .padding(padding)
-            .background(Theme.panel, in: .rect(cornerRadius: 12))
-            .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(Theme.border) }
+            .background(fill, in: .rect(cornerRadius: Theme.radius))
+            .overlay { RoundedRectangle(cornerRadius: Theme.radius).strokeBorder(Theme.border) }
     }
 }
 
@@ -88,8 +91,8 @@ extension View {
         scrollContentBackground(.hidden)
             .alternatingRowBackgrounds(.disabled)
             .background(Theme.panel)
-            .clipShape(.rect(cornerRadius: 12))
-            .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(Theme.border) }
+            .clipShape(.rect(cornerRadius: Theme.radius))
+            .overlay { RoundedRectangle(cornerRadius: Theme.radius).strokeBorder(Theme.border) }
     }
 }
 

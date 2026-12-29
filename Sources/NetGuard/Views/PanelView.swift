@@ -9,7 +9,7 @@ struct PanelView: View {
         let today = model.statistics.total(lastHours: 24)
         VStack(spacing: 16) {
             HStack(spacing: 10) {
-                Image(systemName: "shield.lefthalf.filled").font(.system(size: 26)).foregroundStyle(Theme.accent)
+                Image(systemName: "shield.lefthalf.filled").font(.system(size: 26)).foregroundStyle(.white)
                 VStack(alignment: .leading, spacing: 0) {
                     Text("NetGuard").font(.system(size: 17, weight: .bold))
                     Text("Web Protection").font(.callout).foregroundStyle(Theme.secondary)
@@ -33,13 +33,13 @@ struct PanelView: View {
 
             Button(action: power) {
                 VStack(spacing: 8) {
-                    Image(systemName: "power").font(.system(size: 34, weight: .medium)).foregroundStyle(Theme.accent)
+                    Image(systemName: "power").font(.system(size: 34, weight: .medium)).foregroundStyle(.white)
                     Text(model.shortTitle).font(.system(size: 14, weight: .semibold))
                     Circle().fill(model.stateColor).frame(width: 9, height: 9)
                 }
                 .frame(width: 148, height: 148)
                 .background(Theme.panel, in: .circle)
-                .overlay { Circle().strokeBorder(model.state == .protected ? Theme.accent : Theme.border, lineWidth: 6) }
+                .overlay { Circle().strokeBorder(model.state == .protected ? Theme.green : Theme.raised, lineWidth: 5) }
                 .contentShape(.circle)
             }
             .buttonStyle(.plain)
@@ -50,7 +50,7 @@ struct PanelView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             HStack(spacing: 8) {
-                metric("Ads", today.ads + today.other, "nosign", Theme.pink)
+                metric("Ads", today.ads + today.other, "nosign", Theme.red)
                 metric("Trackers", today.trackers, "eye.slash", Theme.blue)
                 metric("Threats", today.threats, "exclamationmark.shield", Theme.orange)
             }

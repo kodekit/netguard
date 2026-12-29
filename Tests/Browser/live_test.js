@@ -6,6 +6,7 @@
 
 const { chromium } = require("playwright");
 const path = require("node:path");
+const dns = require("node:dns/promises");
 
 const [extension, profile, shots] = process.argv.slice(2);
 const ID = "dbgmdighjheajlbejomneagphdgjokmp";
@@ -15,6 +16,45 @@ const check = (name, isOK, detail = "") => {
   if (!isOK) failed++;
 };
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** Uses the buttons of the popup on a real site, and looks names up the way every other app does. */
+async function blockAndAllow(context, worker) {
+  const resolves = (host) => dns.lookup(host, { family: 4 }).then(() => true, () => false);
+  const page = await context.newPage();
+  await page.goto("https://en.wikipedia.org/wiki/Cat", { waitUntil: "load", timeout: 30000 });
+  const pictures = () => page.evaluate(() => [...document.images].filter((image) => image.src.includes("//upload.wikimedia.org/") && image.naturalWidth > 1).length);
+  const tab = await worker.evaluate(async () => (await chrome.tabs.query({ url: "https://en.wikipedia.org/*" }))[0].id);
+  const popup = await context.newPage();
+  await popup.goto(`chrome-extension://${ID}/popup.html?tab=${tab}`);
+  const press = async (name, host) => {
+    await popup.getByRole("button", { name: `${name} ${host}`, exact: true }).click();
+    const names = [await resolves(host), await resolves("commons.wikimedia.org")];   // at once, before the page loads again
+    await wait(5000);
+    return names;
+  };
+  const before = await pictures();
+  check("the page shows pictures", before > 0, before);
+  let names = await press("Block", "upload.wikimedia.org");
+  check("Block stops the host for the whole Mac at once", !names[0], names);
+  check("Block leaves the other hosts of the domain alone", names[1], names);
+  check("Block removes the pictures from the page", await pictures() === 0, await pictures());
+  names = await press("Allow", "upload.wikimedia.org");
+  check("Allow brings the host back at once", names[0], names);
+  check("Allow brings the pictures back", await pictures() > 0, await pictures());
+  await press("Reset", "upload.wikimedia.org");
+  check("Reset leaves the host open", await resolves("upload.wikimedia.org") && await pictures() > 0);
+
+  const choose = (action) => popup.evaluate((action) => chrome.runtime.sendMessage({ type: "setDomain", host: "ad.doubleclick.net", page: "en.wikipedia.org", hosts: [], action }), action);
+  check("a list blocks two ad hosts", !await resolves("ad.doubleclick.net") && !await resolves("stats.g.doubleclick.net"));
+  await choose("allow");
+  await wait(1200);                                            // macOS keeps a blocked answer for a second
+  check("Allow opens one of them", await resolves("ad.doubleclick.net"));
+  check("and the other one stays blocked", !await resolves("stats.g.doubleclick.net"));
+  await choose("reset");
+  check("Reset blocks it again", !await resolves("ad.doubleclick.net"));
+  await popup.close();
+  await page.close();
+}
 
 (async () => {
   const context = await chromium.launchPersistentContext(profile, {
@@ -29,6 +69,8 @@ const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
     count = await worker.evaluate(async () => (await chrome.declarativeNetRequest.getDynamicRules()).length);
   }
   check("the app compiles and sends the rules on first contact", count > 1000, count);
+
+  await blockAndAllow(context, worker);
 
   for (const [name, address] of [["news", "https://www.theguardian.com/international"], ["video", "https://www.youtube.com/watch?v=aqz-KE-bpKQ"]]) {
     const page = await context.newPage();

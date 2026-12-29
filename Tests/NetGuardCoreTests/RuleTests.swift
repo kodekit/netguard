@@ -55,7 +55,30 @@ final class RuleTests: XCTestCase {
         XCTAssertEqual(policy.decide("cdn7.ads.net.example.org").action, .passed)
     }
 
-    func testRulesThatNeedAPageAreLeftToSafari() throws {
+    func testExactRulesLeaveSubdomainsAlone() throws {
+        var settings = Settings()
+        settings.userRules = [UserRule(text: "|news.example^"), UserRule(text: "@@|ads.shop.example^")]
+        settings.allowlist = [AllowlistEntry(domain: "www.shop.example")]
+        let policy = try policy("||shop.example^\n|listed.example^", settings: settings)
+        XCTAssertEqual(policy.decide("news.example").action, .blocked)
+        XCTAssertEqual(policy.decide("sub.news.example").action, .passed)
+        XCTAssertEqual(policy.decide("example").action, .passed)
+        XCTAssertEqual(policy.decide("ads.shop.example").action, .allowed)
+        XCTAssertEqual(policy.decide("x.ads.shop.example").action, .blocked)
+        XCTAssertEqual(policy.decide("www.shop.example").action, .allowed)
+        XCTAssertEqual(policy.decide("shop.example").action, .blocked)
+        XCTAssertEqual(policy.decide("listed.example").action, .blocked)
+        XCTAssertEqual(policy.decide("sub.listed.example").action, .passed)
+    }
+
+    func testAnExactChoiceWinsOverABroadOne() throws {
+        var settings = Settings()
+        settings.userRules = ["@@||a.example^", "|x.a.example^", "||b.example^", "@@|x.b.example^"].map { UserRule(text: $0) }
+        let policy = try policy("", settings: settings)
+        XCTAssertEqual(["x.a.example", "y.a.example", "x.b.example", "y.b.example"].map { policy.decide($0).action }, [.blocked, .allowed, .allowed, .blocked])
+    }
+
+    func testRulesThatNeedAPageAreLeftToTheBrowser() throws {
         let policy = try policy("||a.example^$third-party\n||b.example/ads.js\n||c.example^$domain=x.example\n/banner/ads/\n##.ad")
         for name in ["a.example", "b.example", "c.example"] { XCTAssertEqual(policy.decide(name).action, .passed, name) }
     }

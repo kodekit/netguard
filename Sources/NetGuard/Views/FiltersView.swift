@@ -38,10 +38,9 @@ struct FiltersView: View {
     private var summary: String {
         let report = model.report ?? CompileReport()
         var parts = ["\(report.dnsRules.formatted()) DNS rules"]
-        if report.chromeRules > 0 { parts.append("\(report.chromeRules.formatted()) Chrome rules") }
-        if report.safariRules > 0 { parts.append("\(report.safariRules.formatted()) Safari rules") }
-        let omitted = report.chromeOmitted + report.safariOmitted
-        return parts.formatted(.list(type: .and)) + "." + (omitted > 0 ? " \(omitted.formatted()) rules exceed a browser’s limit and are left out." : "")
+        if report.browserRules > 0 { parts.append("\(report.browserRules.formatted()) browser rules") }
+        let omitted = report.browserOmitted
+        return parts.formatted(.list(type: .and)) + "." + (omitted > 0 ? " \(omitted.formatted()) rules exceed the browser’s limit and are left out." : "")
     }
 }
 

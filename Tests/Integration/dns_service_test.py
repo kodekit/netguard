@@ -124,6 +124,18 @@ def ask(name, qtype=1, timeout=8):
         return reply[3] & 15, struct.unpack(">H", reply[6:8])[0], reply
 
 
+refusing = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+refusing.bind(("127.0.0.1", 0))
+
+
+def serve_refusals():
+    while True:
+        message, client = refusing.recvfrom(4096)
+        refusing.sendto(message[:2] + b"\x81\x85" + message[4:], client)
+
+
+threading.Thread(target=serve_refusals, daemon=True).start()
+
 save_settings()
 subprocess.run([binary, "update", "--data", folder], check=True)
 service = subprocess.Popen([binary, "serve", "--port", str(port), "--data", folder])
@@ -172,10 +184,41 @@ try:
     time.sleep(1.2)
     check("pause ends by itself", ask("x.ads.example")[0] == 3)
 
-    settings["allowlist"] = [{"id": "00000000-0000-0000-0000-000000000001", "domain": "x.ads.example", "includeSubdomains": True, "scope": "both"}]
+    settings["allowlist"] = [{"id": "00000000-0000-0000-0000-000000000001", "domain": "x.ads.example", "includeSubdomains": False, "scope": "both"}]
     save_settings()
     control("reload")
     check("allowlist applies after reload", ask("x.ads.example")[0] == 0 and ask("y.ads.example")[0] == 3)
+
+    settings["userRules"] = [{"id": f"00000000-0000-0000-0000-00000000001{i}", "text": text, "enabled": True, "modified": 0}
+                             for i, text in enumerate(["|www.exact.example^", "@@|y.ads.example^"])]
+    save_settings()
+    control("reload")
+    check("block applies to the exact host", ask("www.exact.example")[0] == 3 and ask("a.www.exact.example")[0] == 0 and ask("exact.example")[0] == 0)
+    check("allow applies to the exact host", ask("y.ads.example")[0] == 0 and ask("a.y.ads.example")[0] == 3 and ask("ads.example")[0] == 3)
+    settings["userRules"] = []
+
+    good = settings["upstreamServers"]
+    refuser = f"127.0.0.1:{refusing.getsockname()[1]}"
+    settings["upstreamServers"] = [refuser, good[1]]
+    save_settings()
+    control("reload")
+    check("a resolver that refuses is skipped", ask("www.example.org")[:2] == (0, 1))
+    settings["upstreamServers"] = [refuser]
+    save_settings()
+    control("reload")
+    check("a refusal reaches the client when nobody else answers", ask("www.example.org")[0] == 5)
+    # Linux does not report a refused UDP packet in time.
+    problems = ["127.0.0.1:1: Connection refused", "127.0.0.1:1: no answer"]
+    settings["upstreamServers"] = ["127.0.0.1:1"]
+    save_settings()
+    control("reload")
+    ask("www.example.org")
+    check("the status names the resolver and its problem", control("status")["status"]["upstreamError"] in problems)
+    probe = subprocess.run([binary, "probe", "--port", str(port), "--resolve", "www.example.org", "--data", folder], capture_output=True, text=True)
+    check("the setup check reports the problem", probe.returncode == 1 and probe.stdout.strip() in problems, probe.stdout)
+    settings["upstreamServers"] = good
+    save_settings()
+    control("reload")
 
     with open(os.path.join(folder, "dns.rules"), "wb") as f:
         f.write(b"broken")

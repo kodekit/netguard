@@ -63,6 +63,20 @@ restore_dns() {
 
 is_online() { [ "$ONLINE" = yes ]; }
 
+# Remembers the DNS servers of each network service. The service forwards to them, and removing NetGuard restores them.
+save_dns() {
+    touch "$BACKUP"
+    chmod 644 "$BACKUP"
+    network_services | while IFS= read -r service; do
+        current=$(dns_of "$service")
+        [ "$current" = "$LOCAL" ] && continue
+        awk -F'\t' -v name="$service" '$1 != name' "$BACKUP" >"$BACKUP.new"
+        printf '%s\t%s\n' "$service" "$current" >>"$BACKUP.new"
+        mv "$BACKUP.new" "$BACKUP"
+    done
+    chmod 644 "$BACKUP"
+}
+
 # Leaves the Mac as it was before the installation.
 give_up() {
     local reason="$1"
@@ -83,6 +97,7 @@ install_service() {
     chown root:wheel "$SUPPORT"
     chmod 755 "$SUPPORT"
     stop_service
+    save_dns
     install -o root -g wheel -m 755 "$source" "$BINARY"
 
     cat >"$PLIST" <<PLIST
@@ -131,21 +146,13 @@ PLIST
     # Network settings change only after the service has resolved a real name.
     # Without a network connection that test means nothing, so then it is enough that the service runs.
     if ! "$BINARY" probe; then give_up "The DNS service did not start."; fi
-    if is_online && ! "$BINARY" probe --resolve "$TEST_NAME"; then give_up "The DNS service cannot reach your DNS resolver."; fi
+    if is_online && ! reason=$("$BINARY" probe --resolve "$TEST_NAME" --data "$data"); then
+        give_up "NetGuard cannot reach your DNS servers ($reason). A firewall, VPN or filter app may block it. Allow “netguardd” there and try again."
+    fi
 
-    touch "$BACKUP"
-    chmod 644 "$BACKUP"
     network_services | while IFS= read -r service; do
-        current=$(dns_of "$service")
-        [ "$current" = "$LOCAL" ] && continue
-        awk -F'\t' -v name="$service" '$1 != name' "$BACKUP" >"$BACKUP.new"
-        printf '%s\t%s\n' "$service" "$current" >>"$BACKUP.new"
-        mv "$BACKUP.new" "$BACKUP"
-        networksetup -setdnsservers "$service" "$LOCAL"
+        [ "$(dns_of "$service")" = "$LOCAL" ] || networksetup -setdnsservers "$service" "$LOCAL"
     done
-    # The service reads the saved resolvers at start.
-    launchctl kickstart -k "system/$LABEL"
-    "$BINARY" probe || give_up "The DNS service stopped answering."
     flush_cache
 }
 

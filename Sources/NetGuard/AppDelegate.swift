@@ -11,7 +11,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     private var popover: NSPopover?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        NSApp.appearance = NSAppearance(named: .darkAqua)     // the approved design is dark
+        NSApp.appearance = NSAppearance(named: .darkAqua)     // the design is black
         NSApp.mainMenu = MainMenu.make()
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         statusItem.button?.target = self
@@ -28,8 +28,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
             DispatchQueue.main.asyncAfter(deadline: .now() + 1) { self.togglePanel() }
         } else if !wasStartedAtLogin {
             showWindow()
-            // For screenshots: NetGuard -showChromeSetup YES
-            if UserDefaults.standard.bool(forKey: "showChromeSetup") { model.setUpChrome() }
+            // For screenshots: NetGuard -showBrowserSetup YES
+            if UserDefaults.standard.bool(forKey: "showBrowserSetup") { model.setUpBrowser() }
         }
     }
 
@@ -58,6 +58,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
             window.title = "NetGuard"
             window.titleVisibility = .hidden
             window.titlebarAppearsTransparent = true
+            window.toolbar = NSToolbar()                      // gives the window the large Tahoe corners
+            window.toolbarStyle = .unified
             window.isReleasedWhenClosed = false
             window.backgroundColor = NSColor(Theme.background)
             window.contentMinSize = NSSize(width: 980, height: 660)

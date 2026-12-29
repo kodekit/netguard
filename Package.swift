@@ -1,6 +1,5 @@
 // swift-tools-version:6.0
 // The engine and the DNS service build on macOS and Linux. The app is macOS only.
-// The Safari extension needs its own entry point, so scripts/build-app.sh compiles it directly.
 import PackageDescription
 
 var targets: [Target] = [

@@ -51,16 +51,13 @@ final class StoreTests: XCTestCase {
         try Data("||ads.example^\nsite.example##.promo\n".utf8).write(to: file)
         var settings = Settings()
         settings.lists = [FilterList(id: "mine", name: "Mine", url: file, category: .custom, layers: [.dns, .browser], enabled: true)]
-        settings.safariInUse = true
+        settings.browserInUse = true
         _ = try await FilterUpdater(store: store).update(settings.lists, intervalHours: 24, force: false)
         let report = try RuleCompiler.compile(store, settings: settings)
         XCTAssertEqual(report.dnsRules, 1)
-        XCTAssertEqual(report.safariRules, 3)
+        XCTAssertEqual(report.browserRules, 0, "DNS blocks this host already")
+        XCTAssertEqual(try ElementIndex(contentsOf: store.browserElementsURL).values(for: "s:site.example"), [".promo"])
         XCTAssertEqual(try DNSRuleSet(contentsOf: store.dnsRulesURL).ruleCount, 1)
-
-        settings.protectionEnabled = false
-        try RuleCompiler.compile(store, settings: settings)
-        XCTAssertEqual(try Data(contentsOf: store.safariRulesURL), SafariCompiler.disabledJSON)
     }
 
     func testStatistics() {
@@ -93,5 +90,18 @@ final class StoreTests: XCTestCase {
         for bad in ["", "dns.example", "1.2.3", "9.9.9.9:0", "9.9.9.9:x", "[::1"] { XCTAssertNil(ResolverAddress.split(bad), bad) }
         XCTAssertFalse(ResolverAddress.isUsable("127.0.0.1"))
         XCTAssertTrue(ResolverAddress.isUsable("127.0.0.1:5300"))
+    }
+
+    func testAChoiceReplacesEveryEarlierOneForTheHost() {
+        var settings = Settings()
+        settings.userRules = ["||ads.example^", "@@|ads.example^", "||other.example^"].map { UserRule(text: $0) }
+        settings.allowlist = [AllowlistEntry(domain: "ads.example", scope: .dns), AllowlistEntry(domain: "ads.example", scope: .site)]
+        settings.choose(.block, for: "ads.example")
+        XCTAssertEqual(settings.userRules.map(\.text), ["|ads.example^", "||other.example^"])
+        XCTAssertEqual(settings.allowlist.map(\.scope), [.site])
+        settings.choose(.allow, for: "ads.example")
+        XCTAssertEqual(settings.userRules.map(\.text), ["@@|ads.example^", "||other.example^"])
+        settings.choose(.reset, for: "ads.example")
+        XCTAssertEqual(settings.userRules.map(\.text), ["||other.example^"])
     }
 }

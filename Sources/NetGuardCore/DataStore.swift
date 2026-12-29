@@ -20,9 +20,8 @@ public struct DataStore: Sendable {
     public var listStateURL: URL { root.appendingPathComponent("lists.json") }
     public var statisticsURL: URL { root.appendingPathComponent("statistics.json") }
     public var dnsRulesURL: URL { root.appendingPathComponent("dns.rules") }
-    public var safariRulesURL: URL { root.appendingPathComponent("safari.json") }
-    public var chromeRulesURL: URL { root.appendingPathComponent("chrome.rules") }
-    public var chromeElementsURL: URL { root.appendingPathComponent("chrome.elements") }
+    public var browserRulesURL: URL { root.appendingPathComponent("chrome.rules") }
+    public var browserElementsURL: URL { root.appendingPathComponent("chrome.elements") }
     /// Holds the end of a pause, so that the browsers pause together with DNS.
     public var pauseURL: URL { root.appendingPathComponent("pause.json") }
     /// One file per connected browser, named after the process that serves it.
@@ -95,10 +94,8 @@ public struct DataStore: Sendable {
 public struct CompileReport: Codable, Equatable {
     public var date = Date()
     public var dnsRules = 0
-    public var safariRules = 0
-    public var safariOmitted = 0
-    public var chromeRules = 0
-    public var chromeOmitted = 0
+    public var browserRules = 0
+    public var browserOmitted = 0
     public init() {}
 
     /// Missing keys mean zero, so a report from an older version still loads.
@@ -107,19 +104,17 @@ public struct CompileReport: Codable, Equatable {
         func count(_ key: CodingKeys) throws -> Int { try box.decodeIfPresent(Int.self, forKey: key) ?? 0 }
         date = try box.decodeIfPresent(Date.self, forKey: .date) ?? Date()
         dnsRules = try count(.dnsRules)
-        safariRules = try count(.safariRules)
-        safariOmitted = try count(.safariOmitted)
-        chromeRules = try count(.chromeRules)
-        chromeOmitted = try count(.chromeOmitted)
+        browserRules = try count(.browserRules)
+        browserOmitted = try count(.browserOmitted)
     }
 }
 
 /// Builds the rule files for all layers from the downloaded lists and the user's settings.
 public enum RuleCompiler {
     /// New files replace the old ones atomically, and only after they pass a load test.
-    /// Browser rules are compiled only for browsers in use. `forBrowsers` compiles them anyway, for tests.
+    /// Browser rules are compiled only once a browser uses them. `forBrowser` compiles them anyway, for tests.
     @discardableResult
-    public static func compile(_ store: DataStore, settings: Settings, forBrowsers: Bool = false) throws -> CompileReport {
+    public static func compile(_ store: DataStore, settings: Settings, forBrowser: Bool = false) throws -> CompileReport {
         let lists = settings.lists.filter(\.enabled).compactMap { list in
             (try? Data(contentsOf: store.listURL(list.id))).map { (list, String(decoding: $0, as: UTF8.self)) }
         }
@@ -147,29 +142,19 @@ public enum RuleCompiler {
         report.dnsRules = builder.ruleCount
 
         let browserLists = lists.filter { $0.0.layers.contains(.browser) }
-        if forBrowsers || settings.chromeInUse {
+        if forBrowser || settings.browserInUse {
             let chrome = ChromeCompiler(isBlockedByDNS: { name in
                 settings.dnsEnabled && Array(name.utf8).withUnsafeBufferPointer { ruleSet.match($0)?.flags.contains(.blockTree) ?? false }
             })
             for (list, text) in browserLists { note(list, chrome.add(list: text, name: list.name, category: list.category)) }
             let result = try chrome.compile()
-            try result.elements.write(to: store.chromeElementsURL, options: .atomic)
-            try result.rules.write(to: store.chromeRulesURL, options: .atomic)
-            report.chromeRules = result.ruleCount
-            report.chromeOmitted = result.omitted
+            try result.elements.write(to: store.browserElementsURL, options: .atomic)
+            try result.rules.write(to: store.browserRulesURL, options: .atomic)
+            report.browserRules = result.ruleCount
+            report.browserOmitted = result.omitted
         }
-        if forBrowsers || (settings.safariInUse && settings.safariEnabled && settings.protectionEnabled) {
-            let safari = SafariCompiler()
-            for (list, text) in browserLists { note(list, safari.add(list: text)) }
-            for rule in settings.userRules where rule.enabled { safari.add(userRule: rule.text) }
-            for entry in settings.allowlist { safari.add(allowlistEntry: entry) }
-            let result = safari.compile()
-            try result.json.write(to: store.safariRulesURL, options: .atomic)
-            report.safariRules = result.ruleCount
-            report.safariOmitted = result.omitted
-        } else if (try? Data(contentsOf: store.safariRulesURL, options: .alwaysMapped)) != SafariCompiler.disabledJSON {
-            try SafariCompiler.disabledJSON.write(to: store.safariRulesURL, options: .atomic)
-        }
+        // Versions before 0.3 wrote rules for Safari.
+        try? FileManager.default.removeItem(at: store.root.appendingPathComponent("safari.json"))
 
         try dnsData.write(to: store.dnsRulesURL, options: .atomic)
         try store.save(states, to: store.listStateURL)

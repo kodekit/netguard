@@ -67,6 +67,18 @@ public struct NetworkRule: Equatable {
         if body.hasSuffix("^|") { body = body.dropLast(2) } else if body.hasSuffix("^") { body = body.dropLast() } else { return nil }
         return DomainName.normalize(body)
     }
+
+    /// The host in `|news.example.com^`, a rule for this host without its subdomains.
+    public var exactHost: String? {
+        guard pattern.hasPrefix("|"), !pattern.hasPrefix("||"), pattern.hasSuffix("^") else { return nil }
+        return DomainName.normalize(pattern.dropFirst().dropLast())
+    }
+
+    /// The rules that the app writes for "block" and "allow".
+    public static func text(blocking host: String, includesSubdomains: Bool = false) -> String { (includesSubdomains ? "||" : "|") + host + "^" }
+    public static func text(allowing host: String, includesSubdomains: Bool = false) -> String {
+        "@@" + text(blocking: host, includesSubdomains: includesSubdomains)
+    }
 }
 
 public struct CosmeticRule: Equatable {
@@ -77,7 +89,7 @@ public struct CosmeticRule: Equatable {
 }
 
 public enum FilterParser {
-    /// Selectors that need scripts in the page. Safari content blockers cannot run them.
+    /// Selectors that need scripts in the page. They are not supported.
     private static let proceduralMarkers = [
         ":has-text(", ":contains(", ":xpath(", ":upward(", ":remove(", ":style(", ":matches-css", ":matches-path(",
         ":matches-attr(", ":matches-prop(", ":matches-media(", ":min-text-length(", ":nth-ancestor(", ":watch-attr(",

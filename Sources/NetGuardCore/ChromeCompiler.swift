@@ -21,7 +21,8 @@ struct NetRequestRule: Encodable, Equatable {
 
     /// Chrome applies the matching rule with the highest priority.
     enum Priority {
-        static let block = 1, allow = 2, important = 3, userBlock = 4, userAllow = 5, allowedSite = 6, off = 100
+        static let block = 1, allow = 2, important = 3
+        static let userBlock = 4, userAllow = 5, userBlockExact = 6, userAllowExact = 7, allowedSite = 8, off = 100
     }
 
     /// The range of an ID tells blocking rules from exceptions, and lists from the user's own rules.
@@ -46,9 +47,18 @@ struct NetRequestRule: Encodable, Equatable {
         self.init(action, priority: priority, Condition(requestDomains: hosts, domainType: Self.domainType(thirdParty)))
     }
 
-    /// Turns filtering off for whole pages, including the frames inside them.
-    init(allowedPages domains: [String], priority: Int) {
-        self.init("allowAllRequests", priority: priority, Condition(requestDomains: domains, resourceTypes: Self.pageTypes))
+    /// Rules for one host without its subdomains. `requestDomains` always includes those, so the start of the address decides.
+    static func exact(_ action: String, priority: Int, host: String, types: [String]) -> [NetRequestRule] {
+        let schemes = types == pageTypes ? ["http", "https"] : ["http", "https", "ws", "wss"]
+        return schemes.map { NetRequestRule(action, priority: priority, Condition(urlFilter: "|\($0)://\(host)^", resourceTypes: types)) }
+    }
+
+    /// Turns filtering off for the pages of an allowlist entry, including the frames inside them.
+    static func allowedPages(_ entry: AllowlistEntry) -> [NetRequestRule] {
+        guard entry.includeSubdomains else {
+            return exact("allowAllRequests", priority: Priority.allowedSite, host: entry.domain, types: pageTypes)
+        }
+        return [NetRequestRule("allowAllRequests", priority: Priority.allowedSite, Condition(requestDomains: [entry.domain], resourceTypes: pageTypes))]
     }
 
     /// Returns nil when Chrome cannot express the rule.
@@ -148,7 +158,18 @@ final class ChromeCompiler {
 
     private func add(_ rule: NetworkRule, list: Int, text: Substring) -> String? {
         if rule.hidesAll || rule.hidesGenericOnly { return elements.add(pageException: rule) ? nil : "pattern" }
-        if !rule.isException, let host = Self.host(of: rule.pattern), isBlockedByDNS(host) { return nil }
+        if !rule.isException, let host = rule.exactHost ?? Self.host(of: rule.pattern), isBlockedByDNS(host) { return nil }
+        if rule.isPlainHostRule, let host = rule.exactHost {
+            // Lists use this form for DNS. Here the DNS layer has not covered it.
+            let action = rule.isException ? "allow" : "block"
+            let types = NetRequestRule.allTypes.filter { $0 != "main_frame" }
+            let priority = rule.isException ? NetRequestRule.Priority.allow : NetRequestRule.Priority.block
+            for converted in NetRequestRule.exact(action, priority: priority, host: host, types: types) {
+                let entry = Entry(rule: converted, list: list, text: text.trimmingCharacters(in: .whitespaces))
+                if rule.isException { allows.append(entry) } else { blocks.append(entry) }
+            }
+            return nil
+        }
         if let host = rule.anchoredDomain, !rule.hasExplicitTypes, rule.includeDomains.isEmpty, rule.excludeDomains.isEmpty {
             let key = HostKey(list: list, isException: rule.isException, isImportant: rule.isImportant, thirdParty: rule.thirdParty)
             hosts[key, default: []].append(host)

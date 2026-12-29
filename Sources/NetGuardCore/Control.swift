@@ -52,9 +52,8 @@ public struct ControlResponse: Codable {
 }
 
 public enum NetGuardInfo {
-    public static let version = "0.2.0"
+    public static let version = "0.3.0"
     public static let bundleID = "io.github.kodekit.netguard"
-    public static let safariExtensionID = "io.github.kodekit.netguard.safari"
     /// The service answers this name itself. When macOS resolves it, system DNS really goes through NetGuard.
     public static let probeName = "check.netguard.internal"
     public static let probeAddress: [UInt8] = [127, 0, 0, 2]

@@ -98,7 +98,7 @@ final class ChromeMessaging {
     }
 
     private func dates() -> [Date?] {
-        [store.settingsURL, store.dnsRulesURL, store.chromeRulesURL, store.chromeElementsURL, store.pauseURL].map {
+        [store.settingsURL, store.dnsRulesURL, store.browserRulesURL, store.browserElementsURL, store.pauseURL].map {
             try? FileManager.default.attributesOfItem(atPath: $0.path)[.modificationDate] as? Date
         }
     }
@@ -139,7 +139,7 @@ final class ChromeMessaging {
     }
 
     private func compile() {
-        guard (try? store.editSettings { $0.chromeInUse = true }) != nil, let binary = Bundle.main.executableURL else { return }
+        guard (try? store.editSettings { $0.browserInUse = true }) != nil, let binary = Bundle.main.executableURL else { return }
         Self.start(binary.path, ["update", "--data", store.root.path])
     }
 

@@ -42,7 +42,7 @@ struct DashboardView: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text(model.stateTitle).font(.system(size: 19, weight: .bold))
                 if model.state == .protected { Text(model.activeCategories.joined(separator: "  •  ")) }
-                Text(model.stateDetail).foregroundStyle(Theme.secondary).lineLimit(2)
+                Text(model.stateDetail).foregroundStyle(Theme.secondary).lineLimit(3)
             }
             Spacer()
             switch model.state {
@@ -55,7 +55,7 @@ struct DashboardView: View {
                 Button("Resume") { model.resume() }
                 MasterSwitch()
             case .protected:
-                if !model.settings.chromeInUse { Button("Set Up Chrome") { model.setUpChrome() } }
+                if !model.settings.browserInUse { Button("Set Up Browser") { model.setUpBrowser() } }
                 Menu("Pause") {
                     Button("30 seconds") { model.pause(seconds: 30) }
                     Button("5 minutes") { model.pause(seconds: 300) }
@@ -68,12 +68,10 @@ struct DashboardView: View {
             }
         }
         .padding(.horizontal, 22)
-        .frame(height: 86)
-        .background {
-            RoundedRectangle(cornerRadius: 12).fill(LinearGradient(
-                colors: [model.stateColor.opacity(0.28), Theme.panel, Theme.accentDeep.opacity(0.8)], startPoint: .leading, endPoint: .trailing))
-        }
-        .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(Theme.border) }
+        .frame(minHeight: 86)
+        .fixedSize(horizontal: false, vertical: true)
+        .background(Theme.panel, in: .rect(cornerRadius: Theme.radius))
+        .overlay { RoundedRectangle(cornerRadius: Theme.radius).strokeBorder(Theme.border) }
     }
 
     // MARK: Metrics
@@ -81,13 +79,13 @@ struct DashboardView: View {
     private var metrics: some View {
         let total = model.statistics.total(lastHours: range.hours)
         return HStack(spacing: 14) {
-            metric("Ads blocked", total.ads + total.other, "nosign", Theme.pink)
+            metric("Ads blocked", total.ads + total.other, "nosign", Theme.red)
             metric("Trackers blocked", total.trackers, "scope", Theme.blue)
             metric("Threats blocked", total.threats, "exclamationmark.triangle", Theme.orange)
             metric("DNS queries", total.queries, "arrow.left.arrow.right", Theme.green)
-            metric("Active rules", (model.report?.dnsRules ?? 0) + (model.report?.chromeRules ?? 0) + (model.report?.safariRules ?? 0), "bolt", Theme.accent)
+            metric("Active rules", (model.report?.dnsRules ?? 0) + (model.report?.browserRules ?? 0), "bolt", Theme.accent)
         }
-        .help("Blocked counts are DNS queries and requests blocked in Chrome. Safari does not report what it blocks.")
+        .help("Blocked counts are DNS queries and requests blocked in the browser.")
     }
 
     private func metric(_ title: String, _ value: Int, _ symbol: String, _ color: Color) -> some View {
@@ -157,7 +155,7 @@ struct DashboardView: View {
                         Spacer()
                         Text(item.count.formatted()).monospacedDigit().foregroundStyle(Theme.secondary)
                     }
-                    .contextMenu { Button("Allow \(item.domain)") { model.allow(AllowlistEntry(domain: item.domain, scope: .dns)) } }
+                    .contextMenu { Button("Allow \(item.domain)") { model.choose(.allow, for: item.domain) } }
                 }
                 Spacer(minLength: 0)
             }
@@ -224,8 +222,7 @@ struct DashboardView: View {
                 Text(title).font(.callout).lineLimit(1)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Theme.raised, in: .rect(cornerRadius: 9))
-            .overlay { RoundedRectangle(cornerRadius: 9).strokeBorder(Theme.border) }
+            .background(Theme.raised, in: .rect(cornerRadius: 11))
             .contentShape(.rect)
         }
         .buttonStyle(.plain)

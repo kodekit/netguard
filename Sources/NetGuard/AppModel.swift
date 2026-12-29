@@ -59,11 +59,9 @@ final class AppModel {
     var isLogLive = true
     /// True when a real macOS lookup went through NetGuard. This, not the settings, decides "protected".
     private(set) var systemUsesNetGuard = false
-    private(set) var safariEnabled = false
-    private(set) var safariError: String?
     /// Browsers whose extension is connected at the moment.
-    private(set) var chromeConnections: [ChromeConnection.Info] = []
-    var isChromeSetupOpen = false
+    private(set) var browserConnections: [ChromeConnection.Info] = []
+    var isBrowserSetupOpen = false
     /// Names the work in progress, or nil.
     private(set) var activity: String?
     var errorMessage: String?
@@ -88,7 +86,7 @@ final class AppModel {
     func start() {
         try? store.createFolders()
         if !FileManager.default.fileExists(atPath: store.settingsURL.path) { try? store.save(settings) }
-        if ChromeInstaller.isInstalled(store) { installChromeExtension() }     // brings an earlier version up to date
+        if ExtensionInstaller.isInstalled(store) { installExtension() }     // brings an earlier version up to date
         Task { await refresh(checkSystem: true) }
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in await self?.refresh(checkSystem: true) }
@@ -108,9 +106,9 @@ final class AppModel {
         guard settings.protectionEnabled else { return .off }
         if let until = status.pausedUntil { return .paused(until) }
         guard settings.dnsEnabled else {
-            return isSafariActive || isChromeActive ? .attention("DNS protection is off. Only the browser is filtered.") : .off
+            return isBrowserActive ? .attention("DNS protection is off. Only the browser is filtered.") : .off
         }
-        guard status.rules > 0 else { return .attention("No filter rules are loaded. Update the filters.") }
+        guard status.rules > 0 else { return .attention(downloadProblem ?? "No filter rules are loaded. Update the filters.") }
         guard systemUsesNetGuard else { return .attention("macOS is not sending DNS queries to NetGuard. A VPN or a new network can cause this.") }
         guard status.upstreamHealthy else { return .attention("The DNS resolver is not answering: \(status.upstreamError ?? "").") }
         return .protected
@@ -134,24 +132,29 @@ final class AppModel {
         case .paused: return "Filtering resumes by itself."
         case .attention(let reason): return reason
         case .protected:
-            return (["System DNS is active", chromeTitle] + (isSafariActive ? ["Safari page filtering is active"] : [])).joined(separator: "  •  ")
+            return "System DNS is active  •  \(browserTitle)"
         }
     }
 
-    var chromeTitle: String {
-        if !settings.chromeInUse { return "Chrome extension is not set up" }
-        if !settings.chromeEnabled { return "Chrome page filtering is off" }
-        guard let browser = chromeConnections.first?.browser else { return "Chrome is not running" }
+    var browserTitle: String {
+        if !settings.browserInUse { return "Browser extension is not set up" }
+        if !settings.browserEnabled { return "Page filtering is off" }
+        guard let browser = browserConnections.first?.browser else { return "No browser is connected" }
         return "\(browser) page filtering is active"
     }
 
-    var isChromeActive: Bool { settings.protectionEnabled && settings.chromeEnabled && !chromeConnections.isEmpty }
-
-    var isSafariActive: Bool { settings.protectionEnabled && settings.safariEnabled && safariEnabled && safariError == nil }
+    var isBrowserActive: Bool { settings.protectionEnabled && settings.browserEnabled && !browserConnections.isEmpty }
 
     var activeCategories: [String] {
         FilterCategory.allCases.filter { category in settings.lists.contains { $0.enabled && $0.category == category } }
             .map { $0 == .privacy ? "Trackers" : $0 == .security ? "Malware" : $0.title }
+    }
+
+    /// Why no list could be downloaded, or nil when at least one is there.
+    var downloadProblem: String? {
+        let states = settings.lists.filter(\.enabled).map { listStates[$0.id] }
+        guard states.allSatisfy({ ($0?.ruleCount ?? 0) == 0 }), let error = states.lazy.compactMap({ $0?.error }).first else { return nil }
+        return "The filter lists could not be downloaded. \(error)"
     }
 
     // MARK: Refresh
@@ -194,15 +197,11 @@ final class AppModel {
         }
         if checkSystem {
             systemUsesNetGuard = await SystemDNS.usesNetGuard()
-            let safari = await SafariBridge.isEnabled()
-            if safari != safariEnabled { safariEnabled = safari }
-            if safari != settings.safariInUse { update(compiles: true) { $0.safariInUse = safari } }
             let compiled = store.load(CompileReport.self, from: store.compileReportURL)
             if compiled != report { report = compiled }
             let states = store.loadListStates()
             if states != listStates { listStates = states }
             removeExpiredEntries()
-            await reloadSafariIfNeeded()
         }
         if before != state { onStateChange() }
     }
@@ -225,17 +224,16 @@ final class AppModel {
         onStateChange()
     }
 
-    /// The Chrome extension changes the same settings, so look for a newer file and for connections.
+    /// The browser extension changes the same settings, so look for a newer file and for connections.
     private func readOutsideChanges() {
         let connections = ChromeConnection.active(in: store)
-        if connections != chromeConnections { chromeConnections = connections }
+        if connections != browserConnections { browserConnections = connections }
         let date = dateOfSettings()
         guard date != settingsDate else { return }
         settingsDate = date
         guard let new = store.load(Settings.self, from: store.settingsURL), new != settings else { return }
         settings = new
-        undoStack = []                                        // an undo would also remove what came from Chrome
-        if settings.safariInUse { scheduleCompile() }
+        undoStack = []                                        // an undo would also remove what came from the browser
     }
 
     private func dateOfSettings() -> Date? {
@@ -255,7 +253,7 @@ final class AppModel {
         if isOn { send(ControlRequest(.resume)) }
         update(compiles: true) { settings in
             settings.protectionEnabled = isOn
-            if isOn && !settings.dnsEnabled && !settings.safariEnabled && !settings.chromeEnabled { settings.dnsEnabled = true }
+            if isOn && !settings.dnsEnabled && !settings.browserEnabled { settings.dnsEnabled = true }
         }
     }
 
@@ -322,6 +320,15 @@ final class AppModel {
         editRules { $0.insert(UserRule(text: text), at: 0) }
     }
 
+    /// Blocks or allows exactly this host, like the buttons of the browser extension.
+    func choose(_ choice: DomainChoice, for host: String) {
+        var new = settings
+        new.choose(choice, for: host)
+        guard new.userRules.map(\.text) != settings.userRules.map(\.text) || new.allowlist != settings.allowlist else { return }
+        undoStack = []                                        // it can also change the allowlist, which Undo does not cover
+        update(compiles: true) { $0.choose(choice, for: host) }
+    }
+
     func allow(_ entry: AllowlistEntry) {
         update(compiles: true) { settings in
             settings.allowlist.removeAll { $0.domain == entry.domain && $0.scope == entry.scope }
@@ -363,31 +370,20 @@ final class AppModel {
         await refresh(checkSystem: true)
     }
 
-    /// Safari needs several seconds of processor time to compile the rules, so this runs only when the file is new.
-    /// The service can also have written it while the app was closed.
-    private func reloadSafariIfNeeded() async {
-        let key = "safariRulesLoaded"
-        guard safariEnabled, let date = try? FileManager.default.attributesOfItem(atPath: store.safariRulesURL.path)[.modificationDate] as? Date,
-              date.timeIntervalSince1970 != UserDefaults.standard.double(forKey: key) else { return }
-        UserDefaults.standard.set(date.timeIntervalSince1970, forKey: key)
-        safariError = await SafariBridge.reload()
-        if safariError != nil { UserDefaults.standard.removeObject(forKey: key) }
-    }
+    // MARK: Browser extension
 
-    // MARK: Chrome
-
-    func setUpChrome() {
-        if installChromeExtension() { isChromeSetupOpen = true }
+    func setUpBrowser() {
+        if installExtension() { isBrowserSetupOpen = true }
     }
 
     @discardableResult
-    private func installChromeExtension() -> Bool {
-        do { try ChromeInstaller.install(store); return true } catch { errorMessage = error.localizedDescription; return false }
+    private func installExtension() -> Bool {
+        do { try ExtensionInstaller.install(store); return true } catch { errorMessage = error.localizedDescription; return false }
     }
 
-    func removeChrome() {
-        ChromeInstaller.uninstall(store)
-        update { $0.chromeInUse = false }
+    func removeBrowser() {
+        ExtensionInstaller.uninstall(store)
+        update { $0.browserInUse = false }
     }
 
     // MARK: Service
@@ -401,7 +397,10 @@ final class AppModel {
                 try await ServiceInstaller.install(store)
                 update { $0.protectionEnabled = true; $0.dnsEnabled = true }
             } catch ServiceInstaller.Failure.cancelled {
-            } catch { errorMessage = error.localizedDescription }
+            } catch {
+                // Both steps often fail for the same reason, so show both.
+                errorMessage = [error.localizedDescription, downloadProblem].compactMap { $0 }.joined(separator: "\n\n")
+            }
             await refresh(checkSystem: true)
             onStateChange()
         }
@@ -475,9 +474,8 @@ final class AppModel {
             "Service installed: \(isInstalled), running: \(status != nil), version: \(status?.version ?? "none")",
             "macOS uses NetGuard for DNS: \(systemUsesNetGuard)",
             "Resolver source: \(status?.upstreamOrigin ?? "none"), error: \(status?.upstreamError ?? "none")",
-            "DNS rules: \(report?.dnsRules ?? 0), Chrome rules: \(report?.chromeRules ?? 0), Safari rules: \(report?.safariRules ?? 0), left out: \((report?.chromeOmitted ?? 0) + (report?.safariOmitted ?? 0))",
-            "Chrome extension: \(chromeTitle), versions: \(chromeConnections.map(\.extensionVersion))",
-            "Safari extension enabled: \(safariEnabled), error: \(safariError ?? "none")",
+            "DNS rules: \(report?.dnsRules ?? 0), browser rules: \(report?.browserRules ?? 0), left out: \(report?.browserOmitted ?? 0)",
+            "Browser extension: \(browserTitle), versions: \(browserConnections.map(\.extensionVersion))",
         ] + settings.lists.filter(\.enabled).map { "List \($0.name): \(listStates[$0.id]?.ruleCount ?? 0) rules, error: \(listStates[$0.id]?.error ?? "none")" }
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(lines.joined(separator: "\n"), forType: .string)

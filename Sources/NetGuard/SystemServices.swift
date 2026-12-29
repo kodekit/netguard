@@ -1,7 +1,6 @@
 import AppKit
 import Foundation
 import NetGuardCore
-import SafariServices
 
 /// Installs and removes the DNS service. macOS shows its own password prompt for this step.
 enum ServiceInstaller {
@@ -106,35 +105,9 @@ enum SystemDNS {
     }
 }
 
-/// SafariServices fails with an unrecognized selector when two background threads use it for the first time at once,
-/// so every call starts on the main thread. The calls return at once and answer later.
-@MainActor
-enum SafariBridge {
-    static func isEnabled() async -> Bool {
-        await withCheckedContinuation { continuation in
-            SFContentBlockerManager.getStateOfContentBlocker(withIdentifier: NetGuardInfo.safariExtensionID) { @Sendable state, _ in
-                continuation.resume(returning: state?.isEnabled ?? false)
-            }
-        }
-    }
-
-    /// Makes Safari compile the current rules. Returns a message when that fails.
-    static func reload() async -> String? {
-        await withCheckedContinuation { continuation in
-            SFContentBlockerManager.reloadContentBlocker(withIdentifier: NetGuardInfo.safariExtensionID) { @Sendable error in
-                continuation.resume(returning: error?.localizedDescription)
-            }
-        }
-    }
-
-    static func openSettings() {
-        SFSafariApplication.showPreferencesForExtension(withIdentifier: NetGuardInfo.safariExtensionID) { @Sendable _ in }
-    }
-}
-
-/// Puts the Chrome extension where Chrome can load it, and lets Chrome start the helper for it.
+/// Puts the extension where Chromium browsers can load it, and lets them start the helper for it.
 /// Extensions outside the Chrome Web Store have to be loaded from a folder that stays in place.
-enum ChromeInstaller {
+enum ExtensionInstaller {
     static func folder(_ store: DataStore) -> URL { store.root.appendingPathComponent("NetGuard for Chrome", isDirectory: true) }
 
     static func isInstalled(_ store: DataStore) -> Bool { FileManager.default.fileExists(atPath: folder(store).path) }
@@ -148,7 +121,7 @@ enum ChromeInstaller {
               let helper = Bundle.main.url(forAuxiliaryExecutable: "netguardd") else {
             throw ServiceInstaller.Failure.failed("NetGuard is damaged. Install it again.")
         }
-        // Files are replaced one by one, because Chrome keeps using the folder.
+        // Files are replaced one by one, because the browser keeps using the folder.
         let files = FileManager.default
         try files.createDirectory(at: folder(store), withIntermediateDirectories: true)
         for file in try files.contentsOfDirectory(at: source, includingPropertiesForKeys: nil) {

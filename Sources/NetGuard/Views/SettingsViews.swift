@@ -20,7 +20,7 @@ struct PrivacyView: View {
                     SettingToggle(title: "Keep Firefox on system DNS", detail: "Asks Firefox not to switch to its own encrypted DNS, which bypasses NetGuard.",
                                   isOn: settings.blockFirefoxDoH) { isOn in model.update { $0.blockFirefoxDoH = isOn } }
                     Divider()
-                    SettingToggle(title: "Block iCloud Private Relay", detail: "Private Relay hides Safari’s lookups from NetGuard. macOS will say that it is unavailable.",
+                    SettingToggle(title: "Block iCloud Private Relay", detail: "Private Relay hides lookups from NetGuard. macOS will say that it is unavailable.",
                                   isOn: settings.blockPrivateRelay) { isOn in model.update { $0.blockPrivateRelay = isOn } }
                 }
             }
@@ -75,24 +75,12 @@ struct SettingsView: View {
                     }
                     Card {
                         VStack(spacing: 0) {
-                            SettingToggle(title: "Chrome page filtering", detail: chromeDetail, isOn: settings.chromeEnabled) { isOn in
-                                model.update { $0.chromeEnabled = isOn }
+                            SettingToggle(title: "Browser page filtering", detail: browserDetail, isOn: settings.browserEnabled) { isOn in
+                                model.update { $0.browserEnabled = isOn }
                             }
                             HStack {
-                                Button(settings.chromeInUse ? "Show Setup…" : "Set Up Chrome…") { model.setUpChrome() }
-                                if settings.chromeInUse { Button("Remove") { model.removeChrome() } }
-                                Spacer()
-                            }
-                            .padding(.bottom, 9)
-                        }
-                    }
-                    Card {
-                        VStack(spacing: 0) {
-                            SettingToggle(title: "Safari page filtering", detail: safariDetail, isOn: settings.safariEnabled) { isOn in
-                                model.update(compiles: true) { $0.safariEnabled = isOn }
-                            }
-                            HStack {
-                                Button("Open Safari Extension Settings") { SafariBridge.openSettings() }
+                                Button(settings.browserInUse ? "Show Setup…" : "Set Up Browser…") { model.setUpBrowser() }
+                                if settings.browserInUse { Button("Remove") { model.removeBrowser() } }
                                 Spacer()
                             }
                             .padding(.bottom, 9)
@@ -124,39 +112,34 @@ struct SettingsView: View {
         .onAppear { startsAtLogin = model.startsAtLogin }
     }
 
-    private var chromeDetail: String {
-        guard model.settings.chromeInUse else { return "A small extension hides ads inside pages. It uses the lists and rules from here." }
-        return "\(model.chromeTitle). \((model.report?.chromeRules ?? 0).formatted()) rules."
-    }
-
-    private var safariDetail: String {
-        if let error = model.safariError { return "Safari could not load the rules: \(error)" }
-        if !model.safariEnabled { return "Turn on NetGuard in Safari’s extension settings to block page requests and hide elements." }
-        return "Active with \((model.report?.safariRules ?? 0).formatted()) rules."
+    private var browserDetail: String {
+        guard model.settings.browserInUse else { return "A small extension hides ads inside pages. It uses the lists and rules from here." }
+        return "\(model.browserTitle). \((model.report?.browserRules ?? 0).formatted()) rules."
     }
 }
 
-/// Explains the steps that only the user can do, because Chrome does not let other apps install extensions.
-struct ChromeSetupView: View {
+/// Explains the steps that only the user can do, because browsers do not let other apps install extensions.
+struct BrowserSetupView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            SectionTitle("Set Up Chrome")
-            step(1, "Open this address in Chrome", "chrome://extensions") {
+            SectionTitle("Set Up Your Browser")
+            Text("For Chrome, Edge, Brave, Vivaldi and other Chromium browsers.").foregroundStyle(Theme.secondary)
+            step(1, "Open this address in the browser", "chrome://extensions") {
                 Button("Copy Address") {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString("chrome://extensions", forType: .string)
                 }
             }
             step(2, "Turn on Developer mode", "The switch is at the top right of that page.") {}
-            step(3, "Drag the folder onto the page", "“NetGuard for Chrome”. Chrome loads it from there, so leave it in place.") {
-                Button("Show Folder") { NSWorkspace.shared.activateFileViewerSelecting([ChromeInstaller.folder(model.store)]) }
+            step(3, "Drag the folder onto the page", "“NetGuard for Chrome”. The browser loads it from there, so leave it in place.") {
+                Button("Show Folder") { NSWorkspace.shared.activateFileViewerSelecting([ExtensionInstaller.folder(model.store)]) }
             }
             Divider()
             HStack(spacing: 8) {
-                if let browser = model.chromeConnections.first?.browser {
+                if let browser = model.browserConnections.first?.browser {
                     Image(systemName: "checkmark.circle").foregroundStyle(Theme.green)
                     Text("\(browser) is connected")
                 } else {

@@ -21,7 +21,7 @@ final class ChromeTests: XCTestCase {
     /// Compiles one browser list and one DNS list and returns a connected host.
     private func host(browser: String, dns: String = "||dns-blocked.example^\n", _ edit: (inout Settings) -> Void = { _ in }) throws -> ChromeHost {
         try store.editSettings { settings in
-            settings.chromeInUse = true
+            settings.browserInUse = true
             settings.lists = [
                 FilterList(id: "b", name: "Browser list", url: URL(string: "https://x.example/b")!, category: .ads, layers: .browser, enabled: true),
                 FilterList(id: "d", name: "DNS list", url: URL(string: "https://x.example/d")!, category: .ads, layers: .dns, enabled: true),
@@ -143,8 +143,10 @@ final class ChromeTests: XCTestCase {
         host.settingsChanged = { changes += 1 }
         let off = try XCTUnwrap(ask(host, ["type": "setSite", "host": "www.news.example", "isOn": false])["site"] as? [String: Any])
         XCTAssertEqual(off["isFiltering"] as? Bool, false)
-        XCTAssertEqual(store.loadSettings().allowlist.map(\.domain), ["news.example"])
-        XCTAssertEqual(try ask(host, ["type": "page", "host": "frame.example", "page": "news.example"])["css"] as? String, "")
+        XCTAssertEqual(store.loadSettings().allowlist.map(\.domain), ["www.news.example"])
+        XCTAssertEqual(store.loadSettings().allowlist.first?.includeSubdomains, false)
+        XCTAssertNotEqual(try ask(host, ["type": "page", "host": "news.example"])["css"] as? String, "", "Other hosts of the site stay filtered")
+        XCTAssertEqual(try ask(host, ["type": "page", "host": "frame.example", "page": "www.news.example"])["css"] as? String, "")
         XCTAssertTrue(ChromeHost.userRules(store.loadSettings(), isFiltering: true).rules.contains { $0.action.type == "allowAllRequests" })
 
         _ = try ask(host, ["type": "setSite", "host": "www.news.example", "isOn": true])
@@ -160,9 +162,30 @@ final class ChromeTests: XCTestCase {
         }
         XCTAssertEqual(try set("cdn.example", "block")["action"] as? String, "blocked")
         XCTAssertEqual(try set("cdn.example", "allow")["action"] as? String, "allowed")
-        XCTAssertEqual(store.loadSettings().userRules.map(\.text), ["@@||cdn.example^"], "The new choice replaces the old one")
+        XCTAssertEqual(store.loadSettings().userRules.map(\.text), ["@@|cdn.example^"], "The new choice replaces the old one")
         XCTAssertEqual(try set("cdn.example", "reset")["isUserChoice"] as? Bool, false)
         XCTAssertEqual(try set("dns-blocked.example", "allow")["action"] as? String, "allowed")
+        XCTAssertEqual(try set("dns-blocked.example", "reset")["action"] as? String, "blocked")
+
+        // A rule from version 0.2 covered subdomains. The new choice replaces it.
+        try store.editSettings { $0.userRules = [UserRule(text: "||old.example^")] }
+        host.reload()
+        XCTAssertEqual(try set("old.example", "allow")["action"] as? String, "allowed")
+        XCTAssertEqual(store.loadSettings().userRules.map(\.text), ["@@|old.example^"])
+    }
+
+    func testExactRulesInTheBrowser() {
+        var settings = Settings()
+        settings.userRules = [UserRule(text: "|news.example^")]
+        settings.allowlist = [AllowlistEntry(domain: "shop.example", scope: .site), AllowlistEntry(domain: "all.example", includeSubdomains: true, scope: .site)]
+        let rules = ChromeHost.userRules(settings, isFiltering: true).rules
+        XCTAssertEqual(rules.filter { $0.action.type == "block" }.compactMap(\.condition.urlFilter),
+                       ["|http://news.example^", "|https://news.example^", "|ws://news.example^", "|wss://news.example^"])
+        XCTAssertTrue(rules.filter { $0.action.type == "block" }.allSatisfy { $0.condition.resourceTypes!.contains("main_frame") })
+        let pages = rules.filter { $0.action.type == "allowAllRequests" }
+        XCTAssertEqual(pages.compactMap(\.condition.urlFilter), ["|http://shop.example^", "|https://shop.example^"])
+        XCTAssertEqual(pages.compactMap(\.condition.requestDomains), [["all.example"]])
+        XCTAssertEqual(Set(rules.map(\.id)).count, rules.count)
     }
 
     func testHideElementRejectsBadSelectors() throws {

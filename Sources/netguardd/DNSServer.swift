@@ -34,6 +34,7 @@ final class DNSServer {
         var id: UInt16                                    // random ID used upstream
         var attempt: Int
         var server: String
+        var refusal: [UInt8]?                             // an earlier resolver's answer without a result
         var deadline: DispatchTime
         var source: DispatchSourceRead
     }
@@ -51,7 +52,8 @@ final class DNSServer {
     private var timer: DispatchSourceTimer?
     /// The resolver that answered last. Asking it first avoids a delay on every query while another one is down.
     private var preferred: String?
-    private var lastError: String?
+    /// What went wrong with each resolver since the last answer.
+    private var problems: [String: String] = [:]
     private var tcpConnections = 0
     private let tcpQueue = DispatchQueue(label: "netguard.tcp", attributes: .concurrent)
     private var buffer = [UInt8](repeating: 0, count: 65535)
@@ -111,7 +113,8 @@ final class DNSServer {
 
     /// Each query gets its own socket. A random port plus a random ID makes forged answers impractical (RFC 5452).
     private func forward(
-        _ query: [UInt8], _ question: DNSMessage.Question, _ client: sockaddr_storage, _ length: socklen_t, attempt: Int
+        _ query: [UInt8], _ question: DNSMessage.Question, _ client: sockaddr_storage, _ length: socklen_t, attempt: Int,
+        refusal: [UInt8]? = nil
     ) {
         let servers = orderedServers()
         var attempt = attempt
@@ -122,7 +125,7 @@ final class DNSServer {
             message[0] = UInt8(id >> 8)
             message[1] = UInt8(id & 0xFF)
             guard let fd = Privileges.asRoot({ Self.open(server, sending: message) }) else {
-                lastError = String(cString: strerror(errno))
+                problems[server] = String(cString: strerror(errno))
                 attempt += 1
                 continue
             }
@@ -131,13 +134,16 @@ final class DNSServer {
             source.setCancelHandler { close(fd) }
             pending[fd] = Pending(
                 client: client, clientLength: length, query: query, question: question, id: id, attempt: attempt,
-                server: server, deadline: .now() + Self.attemptTimeout, source: source)
+                server: server, refusal: refusal, deadline: .now() + Self.attemptTimeout, source: source)
             source.resume()
             startTimer()
             return
         }
-        handlers.upstreamHealth(lastError ?? "no answer")
-        send(query.withUnsafeBufferPointer { DNSMessage.failureReply(to: $0, question: question) }, to: client, length)
+        // A refusal comes from a resolver that works. It says more than a failure of our own, so pass it on.
+        if refusal == nil { handlers.upstreamHealth(problems.sorted { $0.key < $1.key }.map { "\($0.key): \($0.value)" }.joined(separator: ", ")) }
+        var reply = refusal ?? query.withUnsafeBufferPointer { DNSMessage.failureReply(to: $0, question: question) }
+        (reply[0], reply[1]) = (query[0], query[1])
+        send(reply, to: client, length)
     }
 
     private static func open(_ server: String, sending message: [UInt8]) -> Int32? {
@@ -155,7 +161,7 @@ final class DNSServer {
         let count = read(fd, &buffer, buffer.count)
         if count < 0 {
             // For example "connection refused": try the next resolver at once.
-            if errno != EAGAIN && errno != EINTR { retry(fd, entry) }
+            if errno != EAGAIN && errno != EINTR { retry(fd, entry, String(cString: strerror(errno))) }
             return
         }
         guard count >= DNSMessage.headerSize else { return }
@@ -165,10 +171,16 @@ final class DNSServer {
                 && (DNSMessage.parseQuestion(bytes).map { $0 == entry.question } ?? false)
         }
         guard isValid else { return }                     // keep waiting for the real answer
+        if DNSMessage.isRefusal(reply), entry.attempt + 1 < min(Self.attempts, handlers.servers().count) {
+            // The next resolver may do better. Each is asked once, because a refusal does not change.
+            var entry = entry
+            entry.refusal = reply
+            return retry(fd, entry, "refused")
+        }
         finish(fd)
-        preferred = entry.server
+        if !DNSMessage.isRefusal(reply) { preferred = entry.server }
         handlers.upstreamHealth(nil)
-        lastError = nil
+        problems = [:]
         reply[0] = entry.query[0]
         reply[1] = entry.query[1]
         let replacement = reply.withUnsafeBufferPointer { handlers.answer(entry.question, $0, entry.query) }
@@ -186,11 +198,15 @@ final class DNSServer {
         if pending.isEmpty { timer?.cancel(); timer = nil }
     }
 
-    private func retry(_ fd: Int32, _ entry: Pending) {
+    private func retry(_ fd: Int32, _ entry: Pending, _ problem: String) {
         finish(fd)
+        problems[entry.server] = problem
         if preferred == entry.server { preferred = nil }
-        forward(entry.query, entry.question, entry.client, entry.clientLength, attempt: entry.attempt + 1)
+        forward(entry.query, entry.question, entry.client, entry.clientLength, attempt: entry.attempt + 1, refusal: entry.refusal)
     }
+
+    /// Starts again with the first resolver, after the network or the settings changed.
+    func forgetHealth() { (preferred, problems) = (nil, [:]) }
 
     /// One timer covers all waiting queries, and it exists only while there are any.
     private func startTimer() {
@@ -199,7 +215,7 @@ final class DNSServer {
         timer.schedule(deadline: .now() + .milliseconds(250), repeating: .milliseconds(250), leeway: .milliseconds(100))
         timer.setEventHandler { [unowned self] in
             let now = DispatchTime.now()
-            for (fd, entry) in pending where entry.deadline <= now { retry(fd, entry) }
+            for (fd, entry) in pending where entry.deadline <= now { retry(fd, entry, "no answer") }
         }
         timer.resume()
         self.timer = timer

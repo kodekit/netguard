@@ -61,6 +61,8 @@ const PAGE = `<!doctype html><title>News</title>
 <iframe id="dns-frame" src="http://dns-blocked.test:PORT/frame.html" width="300" height="60"></iframe>
 <script src="http://cdn.test:PORT/tracker.js"></script>
 <script src="http://cdn.test:PORT/library.js"></script>
+<script src="http://sub.cdn.test:PORT/library.js"></script>
+<iframe id="other-ad" src="http://other.ads.test:PORT/frame.html" width="300" height="60"></iframe>
 <script>setTimeout(() => document.body.insertAdjacentHTML("beforeend", '<div id="late-ad" class="card">Late advertisement</div>'), 300)</script>`;
 
 const requests = [];
@@ -110,7 +112,7 @@ const server = http.createServer((request, response) => {
   const started = Date.now();
   const count = () => worker.evaluate(async () => (await chrome.declarativeNetRequest.getDynamicRules()).length);
   await until(async () => (await worker.evaluate(() => chrome.storage.local.get("revision"))).revision, 50);
-  const compiled = JSON.parse(fs.readFileSync(path.join(data, "compile.json"), "utf8")).chromeRules;
+  const compiled = JSON.parse(fs.readFileSync(path.join(data, "compile.json"), "utf8")).browserRules;
   check(`Chrome accepts all ${compiled} rules`, compiled > 0 && await count() === compiled, await count());
   console.log(`      ready after ${Date.now() - started} ms`);
   if (process.env.DATA) return finish(context);
@@ -138,29 +140,58 @@ const server = http.createServer((request, response) => {
   const popup = await context.newPage();
   await popup.setViewportSize({ width: 340, height: 420 });
   const openPopup = async () => { await popup.goto(`chrome-extension://${ID}/popup.html?tab=${tab}`); await popup.waitForFunction(() => !/Connecting/.test(document.body.innerText)); };
-  const row = (host) => popup.locator("li", { hasText: host });
+  const row = (host) => popup.locator("li").filter({ has: popup.locator(`.name[title^="${host}\\a "]`) });
+  const press = async (host, name) => { await row(host).getByRole("button", { name }).click(); await page.waitForTimeout(name === "Allow" ? 2200 : 900); };
+  const reload = async () => { requests.length = 0; await page.reload().catch(() => {}); await page.waitForTimeout(600); };
   await openPopup();
   check("the popup is connected", await popup.locator("#status").innerText() === "Connected to the app");
   check("the popup lists the hosts of the page", await row("cdn.test").count() === 1 && /blocked/.test(await row("dns-blocked.test").innerText()), await popup.locator("ul").innerText());
   check("the popup marks hosts with blocked requests", /partly blocked/.test(await row("frame.ads.test").innerText()));
   if (shots) await popup.screenshot({ path: path.join(shots, "chrome-popup.png") });
 
-  await row("cdn.test").getByRole("button", { name: "Block" }).click();
-  await until(() => row("cdn.test").getByText("your rule").count());
-  await page.waitForTimeout(900);
-  check("Block saves a rule in the app", settings().userRules.some((rule) => rule.text === "||cdn.test^"), settings().userRules);
-  requests.length = 0; await page.reload(); await page.waitForTimeout(500);
-  check("the domain is blocked at once", !requests.some((item) => item.startsWith("cdn.test")), requests);
-  await row("cdn.test").getByRole("button", { name: "Reset" }).click();
-  await until(() => settings().userRules.length === 0);
-  await page.waitForTimeout(600); requests.length = 0; await page.reload(); await page.waitForTimeout(500);
-  check("Reset removes the rule", settings().userRules.length === 0 && requests.includes("cdn.test/library.js"), requests);
+  const rules = () => settings().userRules.map((rule) => rule.text).join();
+  const loaded = (item) => requests.includes(item);
+
+  await press("cdn.test", "Block");
+  check("Block saves a rule for the exact host in the app", rules() === "|cdn.test^", rules());
+  await reload();
+  check("Block stops that host at once", !requests.some((item) => item.startsWith("cdn.test")), requests);
+  check("Block leaves its subdomain alone", loaded("sub.cdn.test/library.js"), requests);
+  await press("cdn.test", "Allow");
+  check("Allow replaces the block", rules() === "@@|cdn.test^", rules());
+  await reload();
+  check("Allow lets the host load again, tracker included", loaded("cdn.test/library.js") && loaded("cdn.test/tracker.js"), requests);
+  await press("cdn.test", "Reset");
+  await reload();
+  check("Reset removes the rule", rules() === "" && loaded("cdn.test/library.js") && !loaded("cdn.test/tracker.js"), requests);
+
+  await press("frame.ads.test", "Allow");
+  await reload();
+  check("Allow opens one host that a list blocks", rules() === "@@|frame.ads.test^" && loaded("frame.ads.test/frame.html") && await isVisible("#ad-frame"), requests);
+  check("Allow leaves the other hosts of that domain blocked", !loaded("other.ads.test/frame.html"), requests);
+  await press("frame.ads.test", "Reset");
+
+  // The host that is open right now.
+  await press("www.news.test", "Block");
+  await reload();
+  check("Block works for the open page", rules() === "|www.news.test^" && !requests.some((item) => item.startsWith("www.news.test")), requests);
+  const sibling = await context.newPage();
+  await sibling.goto(`http://news.test:${port}/`);
+  check("the same site without www still opens", await sibling.locator("#headline").isVisible());
+  await openPopup();
+  check("the popup works on the blocked page", /your rule/.test(await row("www.news.test").innerText()));
+  await press("www.news.test", "Reset");
+  await reload();
+  check("Reset opens the page again", rules() === "" && await isVisible("#headline"), requests);
+  await openPopup();
 
   await popup.locator("#filtering").click({ force: true });
   await until(() => popup.getByText("Not filtered").count());
   await page.waitForTimeout(900);
-  check("the site switch adds the site to the app's allowlist", settings().allowlist.map((item) => item.domain).join() === "news.test", settings().allowlist);
+  check("the site switch adds the site to the app's allowlist", settings().allowlist.map((item) => item.domain + item.includeSubdomains).join() === "www.news.testfalse", settings().allowlist);
   check("ads show on the allowed site", await isVisible(".promo") && await isVisible(".ad-box") && requests.some((item) => item.endsWith("/banner/ad.png")));
+  await sibling.reload(); await sibling.waitForTimeout(600);
+  check("the site switch leaves other hosts of the site filtered", !await sibling.locator(".promo").isVisible());
   if (shots) await popup.screenshot({ path: path.join(shots, "chrome-popup-off.png") });
   await popup.locator("#filtering").click({ force: true });
   await until(() => settings().allowlist.length === 0);
@@ -176,7 +207,7 @@ const server = http.createServer((request, response) => {
   if (shots) await page.screenshot({ path: path.join(shots, "chrome-hide-element.png") });
   await page.keyboard.press("Enter");                          // the Hide button has the focus
   await until(() => settings().userRules.length);
-  check("the picker saves a rule in the app", settings().userRules[0]?.text === "news.test###newsletter", settings().userRules);
+  check("the picker saves a rule in the app", settings().userRules[0]?.text === "www.news.test###newsletter", settings().userRules);
   check("the picked element disappears", await until(async () => !await isVisible("#newsletter")));
   await open();
   check("and stays hidden", !await isVisible("#newsletter") && await isVisible("#headline"));

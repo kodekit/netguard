@@ -30,7 +30,7 @@ public struct FilterLayers: OptionSet, Codable, Hashable {
     public let rawValue: Int
     public init(rawValue: Int) { self.rawValue = rawValue }
     public static let dns = FilterLayers(rawValue: 1)
-    /// Page filtering in Chrome and Safari.
+    /// Page filtering in Chromium browsers.
     public static let browser = FilterLayers(rawValue: 2)
 }
 
@@ -137,7 +137,7 @@ public struct AllowlistEntry: Codable, Identifiable, Hashable {
     public var scope: Scope
     public var expires: Date?
 
-    public init(id: UUID = UUID(), domain: String, includeSubdomains: Bool = true, scope: Scope = .both, expires: Date? = nil) {
+    public init(id: UUID = UUID(), domain: String, includeSubdomains: Bool = false, scope: Scope = .both, expires: Date? = nil) {
         self.id = id
         self.domain = domain
         self.includeSubdomains = includeSubdomains
@@ -156,11 +156,9 @@ public struct AllowlistEntry: Codable, Identifiable, Hashable {
 public struct Settings: Codable, Equatable {
     public var protectionEnabled = true
     public var dnsEnabled = true
-    public var safariEnabled = true
-    public var chromeEnabled = true
-    /// Set once the extension of that browser is found. Until then its rules are not compiled, which saves time and disk space.
-    public var safariInUse = false
-    public var chromeInUse = false
+    public var browserEnabled = true
+    /// Set once the extension connects. Until then its rules are not compiled, which saves time and disk space.
+    public var browserInUse = false
     public var lists: [FilterList] = FilterCatalog.lists
     public var userRules: [UserRule] = []
     public var allowlist: [AllowlistEntry] = []
@@ -168,7 +166,7 @@ public struct Settings: Codable, Equatable {
     public var upstreamServers: [String] = []
     /// Tells Firefox not to switch to its own encrypted DNS, which would bypass NetGuard.
     public var blockFirefoxDoH = true
-    /// Makes iCloud Private Relay unavailable, because Safari traffic inside it bypasses local DNS.
+    /// Makes iCloud Private Relay unavailable, because traffic inside it bypasses local DNS.
     public var blockPrivateRelay = false
     /// Blocks first-party names that are aliases of a blocked tracker.
     public var blockCNAMETrackers = true
@@ -186,10 +184,8 @@ public struct Settings: Codable, Equatable {
         }
         try read(.protectionEnabled, into: &protectionEnabled)
         try read(.dnsEnabled, into: &dnsEnabled)
-        try read(.safariEnabled, into: &safariEnabled)
-        try read(.chromeEnabled, into: &chromeEnabled)
-        try read(.safariInUse, into: &safariInUse)
-        try read(.chromeInUse, into: &chromeInUse)
+        try read(.browserEnabled, into: &browserEnabled)
+        try read(.browserInUse, into: &browserInUse)
         try read(.lists, into: &lists)
         try read(.userRules, into: &userRules)
         try read(.allowlist, into: &allowlist)
@@ -216,6 +212,15 @@ public enum FilterCatalog {
         list("apple-telemetry", "HaGeZi Apple telemetry", "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/native.apple.txt", .privacy, .dns, false),
         list("easylist-cookies", "EasyList Cookie notices", "https://ublockorigin.github.io/uAssetsCDN/thirdparties/easylist-cookies.txt", .annoyances, .browser, false),
     ]
+
+    /// Copies of the same lists by their publishers or on a public mirror of the publisher's repository.
+    static let mirrors: [String: [URL]] = [
+        "adguard-dns": ["https://filters.adtidy.org/dns/filter_1.txt"],
+        "easylist": ["https://easylist-downloads.adblockplus.org/easylist.txt"],
+        "easyprivacy": ["https://easylist-downloads.adblockplus.org/easyprivacy.txt"],
+        "urlhaus": ["https://filters.adtidy.org/dns/filter_11.txt"],
+        "apple-telemetry": ["https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/native.apple.txt"],
+    ].mapValues { $0.map { URL(string: $0)! } }
 
     private static func list(
         _ id: String, _ name: String, _ url: String, _ category: FilterCategory, _ layers: FilterLayers, _ enabled: Bool

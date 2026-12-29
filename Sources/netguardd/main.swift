@@ -56,8 +56,8 @@ case "update":
             _ = try await FilterUpdater(store: store).update(
                 lists, intervalHours: settings.updateIntervalHours, force: arguments.contains("--force"))
         }
-        let report = try RuleCompiler.compile(store, settings: settings, forBrowsers: arguments.contains("--browsers"))
-        print("DNS rules: \(report.dnsRules)  Chrome rules: \(report.chromeRules)  Safari rules: \(report.safariRules)  left out: \(report.chromeOmitted + report.safariOmitted)")
+        let report = try RuleCompiler.compile(store, settings: settings, forBrowser: arguments.contains("--browser"))
+        print("DNS rules: \(report.dnsRules)  Browser rules: \(report.browserRules)  left out: \(report.browserOmitted)")
         _ = try? ControlClient.send(ControlRequest(.reload), to: store)
     } catch {
         fail(error.localizedDescription)
@@ -83,7 +83,11 @@ case "probe":
     // The install script calls this before it changes any network setting.
     // With --resolve it also proves that a real name gets an answer from the upstream resolver.
     let port = option("--port").flatMap(UInt16.init) ?? 53
-    exit((option("--resolve").map { Probe.resolves($0, port: port) } ?? Probe.isRunning(port: port)) ? 0 : 1)
+    guard let name = option("--resolve") else { exit(Probe.isRunning(port: port) ? 0 : 1) }
+    if Probe.resolves(name, port: port) { exit(0) }
+    // The script shows this to the user.
+    print((try? ControlClient.send(ControlRequest(.status), to: store))?.status?.upstreamError ?? "no answer")
+    exit(1)
 
 case "explain":
     guard let domain = option("--domain") else { fail("--domain is required") }
@@ -96,7 +100,7 @@ case "bench":
 default:
     print("""
         netguardd \(NetGuardInfo.version)
-        usage: netguardd serve [--port N] [--user NAME] | update [--force] [--compile-only] [--browsers] [--list ID] | register-chrome | status | probe [--port N] [--resolve NAME] | explain --domain NAME | bench
+        usage: netguardd serve [--port N] [--user NAME] | update [--force] [--compile-only] [--browser] [--list ID] | register-chrome | status | probe [--port N] [--resolve NAME] | explain --domain NAME | bench
                every command accepts --data FOLDER
         """)
     exit(arguments.isEmpty ? 0 : 1)

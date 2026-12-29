@@ -11,7 +11,7 @@ const blockedInTab = new Map();
 chrome.runtime.onStartup.addListener(connect);
 chrome.runtime.onInstalled.addListener(connect);
 chrome.declarativeNetRequest.setExtensionActionOptions({ displayActionCountAsBadgeText: true });
-chrome.action.setBadgeBackgroundColor({ color: "#8b5cf6" });
+chrome.action.setBadgeBackgroundColor({ color: "#48484a" });
 chrome.action.setBadgeTextColor({ color: "#ffffff" });
 
 handleState(async (next) => {
@@ -87,13 +87,12 @@ async function addStyle(sender, css) {
   await chrome.scripting.insertCSS({ target, css, origin: "USER" }).catch(() => {});
 }
 
-async function fromPopup(message) {
+async function fromPopup({ tab, ...message }) {
+  const blockedHere = [...blockedInTab.get(tab) ?? []];
+  message.hosts = [...blockedHere, ...message.hosts ?? []];
   switch (message.type) {
-    case "site": {
-      const hosts = blockedInTab.get(message.tab) ?? [];
-      const answer = await ask("site", { host: message.host, hosts: [...hosts, ...message.hosts] });
-      return withDetails(answer, hosts);
-    }
+    case "site":
+      return withDetails(await ask("site", { host: message.host, hosts: message.hosts }), blockedHere);
     case "setSite":
     case "setDomain":
     case "openApp": {
@@ -101,16 +100,16 @@ async function fromPopup(message) {
       const answer = await ask(type, fields);
       // The new rules must be in place before the popup reloads the page.
       if (answer.state) { state = answer.state; await applyRules(state); await registerVideoScript(state.prunesVideoAds); }
-      return withDetails(answer);
+      return withDetails(answer, blockedHere);
     }
   }
   return { error: "Unknown message" };
 }
 
 /** `blockedHere` names hosts of which Chrome stopped at least one request on this page. */
-function withDetails(answer, blockedHere = []) {
+function withDetails(answer, blockedHere) {
   return {
-    site: answer.site, blockedHere: [...blockedHere], error: answer.error, isConnected: !problem && state !== null, isOn: state?.isFiltering ?? false,
+    site: answer.site, blockedHere, error: answer.error, isConnected: !problem && state !== null, isOn: state?.isFiltering ?? false,
     ruleCount: state?.ruleCount ?? 0, needsReload: state !== null && state.version !== chrome.runtime.getManifest().version,
   };
 }
