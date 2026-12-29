@@ -25,6 +25,8 @@ final class Service {
     private var housekeeping: DispatchSourceTimer?
     private var terminationSources: [DispatchSourceSignal] = []
     private var updater: Process?
+    /// Missing in tests, which run the service without the app.
+    private var session: AppSession?
 
     init(store: DataStore) {
         self.store = store
@@ -32,7 +34,7 @@ final class Service {
         statistics = store.load(Statistics.self, from: store.statisticsURL) ?? Statistics()
     }
 
-    func start(udp: Int32, tcp: Int32) {
+    func start(udp: Int32, tcp: Int32, followsApp: Bool) {
         try? store.createFolders()
         queue.sync {
             pausedUntil = store.loadPause()
@@ -49,6 +51,10 @@ final class Service {
             control.start()
             server.start(udp: udp, tcp: tcp)
             startHousekeeping()
+            guard followsApp else { return }
+            let session = AppSession(store: store, queue: queue, changed: { SystemCache.flush() }, ended: { [unowned self] in stop() })
+            self.session = session
+            session.update()
         }
         saveOnTermination()
     }
@@ -56,7 +62,7 @@ final class Service {
     // MARK: Decisions
 
     private var isFiltering: Bool {
-        settings.protectionEnabled && settings.dnsEnabled && (pausedUntil.map { $0 <= Date() } ?? true)
+        session?.isOpen != false && settings.protectionEnabled && settings.dnsEnabled && (pausedUntil.map { $0 <= Date() } ?? true)
     }
 
     private func handle(_ question: DNSMessage.Question, _ query: UnsafeBufferPointer<UInt8>) -> DNSServer.Verdict {
@@ -180,13 +186,19 @@ final class Service {
         try? store.save(statistics, to: store.statisticsURL)
     }
 
+    /// launchd keeps the port and starts the service again when the app wakes it.
+    private func stop() -> Never {
+        if statisticsChanged { saveStatistics() }
+        unlink(store.controlSocketURL.path)
+        exit(0)
+    }
+
     private func saveOnTermination() {
         for number in [SIGTERM, SIGINT] {
             signal(number, SIG_IGN)
             let source = DispatchSource.makeSignalSource(signal: number, queue: queue)
             source.setEventHandler { [unowned self] in
-                saveStatistics()
-                exit(0)
+                stop()
             }
             source.resume()
             terminationSources.append(source)

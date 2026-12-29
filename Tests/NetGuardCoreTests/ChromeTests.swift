@@ -4,14 +4,30 @@ import XCTest
 final class ChromeTests: XCTestCase {
     private var folder: URL!
     private var store: DataStore!
+    private var app: AppPresence?
 
     override func setUpWithError() throws {
         folder = FileManager.default.temporaryDirectory.appendingPathComponent("netguard-\(UUID().uuidString)")
         store = DataStore(root: folder)
         try store.createFolders()
+        app = AppPresence(holding: store)
     }
 
     override func tearDown() { try? FileManager.default.removeItem(at: folder) }
+
+    func testNothingIsFilteredWhileTheAppIsClosed() throws {
+        let host = try host(browser: "||ads.example^\n")
+        XCTAssertTrue(String(decoding: host.stateMessage(), as: UTF8.self).contains("\"isFiltering\":true"))
+        let closed = expectation(description: "the app closed")
+        AppPresence.whenAppCloses(store, on: .main) { closed.fulfill() }
+        app = nil
+        wait(for: [closed], timeout: 5)
+        XCTAssertTrue(host.reload())
+        XCTAssertTrue(String(decoding: host.stateMessage(), as: UTF8.self).contains("\"isFiltering\":false"))
+        app = AppPresence(holding: store)
+        XCTAssertTrue(AppPresence.isAppOpen(store))
+        XCTAssertTrue(host.reload())
+    }
 
     private func rule(_ text: String, isUser: Bool = false) -> NetRequestRule? {
         guard case .network(let rule) = FilterParser.parse(Substring(text)) else { return nil }

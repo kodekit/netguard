@@ -55,7 +55,7 @@ struct SettingsView: View {
                 VStack(alignment: .leading, spacing: 14) {
                     Card {
                         VStack(spacing: 0) {
-                            SettingToggle(title: "Show in the menu bar after login", detail: "DNS protection starts with the Mac either way.", isOn: startsAtLogin) {
+                            SettingToggle(title: "Open at login", detail: "NetGuard protects this Mac only while it is open. Closing the window keeps it in the menu bar.", isOn: startsAtLogin) {
                                 model.setStartsAtLogin($0)
                                 startsAtLogin = model.startsAtLogin
                             }

@@ -3,6 +3,7 @@
 #
 #   service.sh install USER DATA_FOLDER PATH_TO_NETGUARDD
 #   service.sh uninstall
+#   service.sh connect | disconnect      run by the service when the app opens and closes
 #
 # launchd opens port 53 on 127.0.0.1. The service works with the rights of USER; see Privileges.swift for the one exception.
 set -euo pipefail
@@ -12,7 +13,10 @@ LABEL="io.github.kodekit.netguard.dns"
 PLIST="/Library/LaunchDaemons/$LABEL.plist"
 SUPPORT="/Library/Application Support/NetGuard"
 BINARY="$SUPPORT/netguardd"
+SCRIPT="$SUPPORT/service.sh"
 BACKUP="$SUPPORT/previous-dns.tsv"
+# Exists once an installation has passed its test. Before that, the service must not change network settings.
+READY="$SUPPORT/ready"
 LOCAL="127.0.0.1"
 TEST_NAME="www.apple.com"
 
@@ -96,8 +100,11 @@ install_service() {
     mkdir -p "$SUPPORT"
     chown root:wheel "$SUPPORT"
     chmod 755 "$SUPPORT"
+    rm -f "$READY"
     stop_service
     save_dns
+    # The service runs this copy as root, so only root may be able to change it.
+    install -o root -g wheel -m 755 "$0" "$SCRIPT"
     install -o root -g wheel -m 755 "$source" "$BINARY"
 
     cat >"$PLIST" <<PLIST
@@ -116,7 +123,7 @@ install_service() {
         <string>$(xml_escape "$user")</string>
     </array>
     <key>RunAtLoad</key><true/>
-    <key>KeepAlive</key><true/>
+    <key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>
     <key>ThrottleInterval</key><integer>1</integer>
     <key>ProcessType</key><string>Interactive</string>
     <key>Sockets</key>
@@ -150,17 +157,33 @@ PLIST
         give_up "NetGuard cannot reach your DNS servers ($reason). A firewall, VPN or filter app may block it. Allow “netguardd” there and try again."
     fi
 
+    touch "$READY"                                        # the service connects within a second if the app is open
+}
+
+# macOS asks NetGuard from now on. Servers that the user entered while the app was closed are saved first.
+connect() {
+    [ -f "$READY" ] || exit 3
+    save_dns
     network_services | while IFS= read -r service; do
         [ "$(dns_of "$service")" = "$LOCAL" ] || networksetup -setdnsservers "$service" "$LOCAL"
     done
     flush_cache
 }
 
+# macOS asks the user's own servers again.
+disconnect() {
+    [ -f "$READY" ] || exit 3
+    restore_dns
+    flush_cache
+}
+
 uninstall_service() {
     # DNS first, so that the Mac is never left pointing at a stopped service.
+    rm -f "$READY"
     restore_dns
     stop_service
-    rm -f "$PLIST" "$BINARY" "$BACKUP"
+    restore_dns                                           # in case the service was connecting at that moment
+    rm -f "$PLIST" "$BINARY" "$SCRIPT" "$BACKUP"
     rmdir "$SUPPORT" 2>/dev/null || true
     flush_cache
 }
@@ -168,5 +191,7 @@ uninstall_service() {
 case "${1:-}" in
     install) [ $# -eq 4 ] || { echo "usage: $0 install USER DATA_FOLDER NETGUARDD" >&2; exit 2; }; install_service "$2" "$3" "$4" ;;
     uninstall) uninstall_service ;;
+    connect) connect ;;
+    disconnect) disconnect ;;
     *) echo "usage: $0 install USER DATA_FOLDER NETGUARDD | uninstall" >&2; exit 2 ;;
 esac

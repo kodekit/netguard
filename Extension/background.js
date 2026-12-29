@@ -109,7 +109,7 @@ async function fromPopup({ tab, ...message }) {
 /** `blockedHere` names hosts of which Chrome stopped at least one request on this page. */
 function withDetails(answer, blockedHere) {
   return {
-    site: answer.site, blockedHere, error: answer.error, isConnected: !problem && state !== null, isOn: state?.isFiltering ?? false,
+    site: answer.site, blockedHere, error: answer.error, isConnected: !problem && state !== null, isOn: state?.isFiltering ?? false, isAppOpen: state?.isAppOpen ?? false,
     ruleCount: state?.ruleCount ?? 0, needsReload: state !== null && state.version !== chrome.runtime.getManifest().version,
   };
 }

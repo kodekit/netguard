@@ -6,7 +6,7 @@
 // DATA uses an existing NetGuard folder instead of small test lists, and checks that Chrome accepts every rule in it.
 
 const { chromium } = require("playwright");
-const { execFileSync } = require("node:child_process");
+const { execFileSync, spawn } = require("node:child_process");
 const fs = require("node:fs");
 const http = require("node:http");
 const os = require("node:os");
@@ -35,6 +35,12 @@ async function until(test, seconds = 10) {
   }
   return value;
 }
+/** Plays the app. The extension filters only while it is open. */
+let app;
+const openApp = () => new Promise((resolve) => {
+  app = spawn("python3", [path.join(__dirname, "../app_open.py"), data], { stdio: ["pipe", "pipe", "inherit"] });
+  app.stdout.once("data", resolve);
+});
 const settings = () => JSON.parse(fs.readFileSync(path.join(data, "settings.json"), "utf8"));
 
 const LIST = `
@@ -90,6 +96,8 @@ const server = http.createServer((request, response) => {
     fs.writeFileSync(path.join(data, "settings.json"), JSON.stringify({ lists: [list("page", "Page list", 2), list("dns", "DNS list", 1), ...known] }));
     fs.writeFileSync(path.join(data, "lists.json"), JSON.stringify(Object.fromEntries(["page", "dns"].map((id) => [id, { lastChecked: now, lastUpdated: now, byteCount: 1, ruleCount: 0, unsupported: {} }]))));
   }
+
+  await openApp();
 
   // Chromium reads native messaging hosts from its profile folder when that is not the default one.
   const wrapper = path.join(work, "host.sh");
@@ -226,6 +234,21 @@ const server = http.createServer((request, response) => {
   }));
   check("removes ads from YouTube's player data", JSON.stringify(player) === '{"first":["videoDetails"],"parsed":["streamingData"],"next":["videoDetails"]}', player);
   await video.close();
+
+  // Closing the app ends all blocking, and opening it brings everything back.
+  const isOff = () => worker.evaluate(async () => (await chrome.declarativeNetRequest.getDynamicRules()).some((rule) => rule.priority === 100));
+  app.kill("SIGKILL");
+  check("closing the app reaches the browser", await until(isOff, 5));
+  await open();
+  check("nothing is blocked while the app is closed", await isVisible(".promo") && await isVisible(".ad-box") && requests.some((item) => item.endsWith("/banner/ad.png"))
+    && requests.includes("cdn.test/tracker.js"), requests);
+  await openPopup();
+  check("the popup says that the app is closed", await popup.locator("#status").innerText() === "NetGuard is closed");
+  if (shots) await popup.screenshot({ path: path.join(shots, "chrome-popup-closed.png") });
+  await openApp();
+  check("opening the app reaches the browser", await until(async () => !await isOff(), 5));
+  await open();
+  check("and blocking is back", !await isVisible(".promo") && !requests.some((item) => item.endsWith("/banner/ad.png")), requests);
 
   // A change in the app reaches an open browser without a restart.
   execFileSync("python3", ["-c", `

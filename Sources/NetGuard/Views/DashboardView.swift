@@ -63,7 +63,7 @@ struct DashboardView: View {
                 }
                 .fixedSize()
                 MasterSwitch()
-            case .off:
+            case .off, .starting:
                 MasterSwitch()
             }
         }

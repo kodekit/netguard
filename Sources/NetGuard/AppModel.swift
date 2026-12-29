@@ -35,7 +35,7 @@ enum Page: String, CaseIterable, Identifiable {
 }
 
 enum ProtectionState: Equatable {
-    case notSetUp, off, paused(Date), attention(String), protected
+    case notSetUp, off, starting, paused(Date), attention(String), protected
 }
 
 /// State and actions shared by all views. Talks to the DNS service; never blocks the main thread on it.
@@ -68,6 +68,9 @@ final class AppModel {
     private var undoStack: [[UserRule]] = []
     var canUndo: Bool { !undoStack.isEmpty }
 
+    /// Kept for the life of the app; the DNS service and the browser helpers stop filtering when it is gone.
+    @ObservationIgnored private var presence: AppPresence?
+    private var isStarting = false
     @ObservationIgnored var onStateChange: () -> Void = {}
     @ObservationIgnored var openMainWindow: () -> Void = {}
     @ObservationIgnored private var visible: Set<Surface> = []
@@ -85,9 +88,10 @@ final class AppModel {
 
     func start() {
         try? store.createFolders()
+        presence = AppPresence(holding: store)
         if !FileManager.default.fileExists(atPath: store.settingsURL.path) { try? store.save(settings) }
         if ExtensionInstaller.isInstalled(store) { installExtension() }     // brings an earlier version up to date
-        Task { await refresh(checkSystem: true) }
+        Task { await startService() }
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in await self?.refresh(checkSystem: true) }
         }
@@ -99,6 +103,7 @@ final class AppModel {
 
     var state: ProtectionState {
         guard isInstalled else { return .notSetUp }
+        if isStarting { return .starting }
         guard let status else { return .attention("The DNS service is not running.") }
         guard status.version == NetGuardInfo.version else {
             return .attention("The DNS service is still version \(status.version). Repair updates it.")
@@ -118,6 +123,7 @@ final class AppModel {
         switch state {
         case .notSetUp: return "Set up protection"
         case .off: return "Protection is off"
+        case .starting: return "Starting protection"
         case .paused(let date): return "Paused until \(date.formatted(date: .omitted, time: .standard))"
         case .attention: return "Needs attention"
         case .protected: return "You’re protected"
@@ -129,6 +135,7 @@ final class AppModel {
         switch state {
         case .notSetUp: return "NetGuard filters DNS on this Mac. macOS asks for your password once."
         case .off: return "Ads and trackers are not blocked."
+        case .starting: return "macOS switches to NetGuard for DNS."
         case .paused: return "Filtering resumes by itself."
         case .attention(let reason): return reason
         case .protected:
@@ -388,6 +395,22 @@ final class AppModel {
 
     // MARK: Service
 
+    /// The service runs only while the app is open. Waits until macOS asks it.
+    private func startService() async {
+        if isInstalled {
+            isStarting = true
+            onStateChange()
+            for _ in 0..<40 {
+                ServiceStarter.wake()
+                if await SystemDNS.usesNetGuard() { break }
+                try? await Task.sleep(for: .milliseconds(250))
+            }
+            isStarting = false
+        }
+        await refresh(checkSystem: true)
+        onStateChange()
+    }
+
     func setUp() {
         Task {
             if (report?.dnsRules ?? 0) == 0 { await runHelper("Downloading filters", ["update"]) }
@@ -401,8 +424,7 @@ final class AppModel {
                 // Both steps often fail for the same reason, so show both.
                 errorMessage = [error.localizedDescription, downloadProblem].compactMap { $0 }.joined(separator: "\n\n")
             }
-            await refresh(checkSystem: true)
-            onStateChange()
+            await startService()
         }
     }
 

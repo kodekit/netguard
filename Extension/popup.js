@@ -36,16 +36,17 @@ async function change(message, reloads, wasBlocked = false) {
   await chrome.tabs.reload(tab.id);
 }
 
-function show({ site, blockedHere, error, isConnected, isOn, ruleCount, needsReload }) {
+function show({ site, blockedHere, error, isConnected, isOn, isAppOpen, ruleCount, needsReload }) {
   const status = byID("status");
-  status.textContent = !isConnected ? "Not connected" : isOn ? "Connected to the app" : "Filtering is off";
+  status.textContent = !isConnected ? "Not connected" : isOn ? "Connected to the app" : isAppOpen ? "Filtering is off" : "NetGuard is closed";
   status.className = !isConnected ? "problem" : isOn ? "on" : "";
 
   const messages = [];
   if (error) messages.push(error);
   if (needsReload) messages.push("NetGuard was updated. Reload this extension on chrome://extensions.");
-  if (isConnected && isOn && !ruleCount) messages.push("The app is preparing the rules for Chrome. This takes a few seconds.");
-  if (isConnected && !isOn) messages.push("Filtering in Chrome is off or paused in the NetGuard app.");
+  if (isConnected && isOn && !ruleCount) messages.push("The app is preparing the rules for this browser. This takes a few seconds.");
+  if (isConnected && !isAppOpen) messages.push("Nothing is blocked while the NetGuard app is closed.");
+  else if (isConnected && !isOn) messages.push("Filtering in this browser is off or paused in the NetGuard app.");
   byID("message").textContent = messages.join(" ");
   byID("message").hidden = !messages.length;
 
@@ -72,12 +73,15 @@ function row(item, isPartlyBlocked) {
   element.className = item.action;
   const name = document.createElement("span");
   name.className = "name";
-  name.textContent = "\u200e" + item.host;                     // keeps dots in place in the right-to-left box
+  name.textContent = item.host;
   name.title = `${item.host}\n${item.source ?? "No rule"}`;
   const mark = document.createElement("span");
   mark.className = "mark";
   mark.textContent = item.isUserChoice ? "your rule" : item.action === "blocked" ? "blocked" : isPartlyBlocked ? "partly blocked" : "";
-  element.append(name, mark);
+  const host = document.createElement("div");
+  host.className = "host";
+  host.append(name, mark);
+  element.append(host);
   const button = (title, action) => {
     const control = document.createElement("button");
     control.textContent = title;

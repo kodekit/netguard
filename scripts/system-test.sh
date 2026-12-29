@@ -68,6 +68,38 @@ done
 echo "--- Install"
 check "install succeeds" 'sudo "$APP/Contents/Resources/service.sh" install "$USER" "$DATA" "$HELPER"'
 check "install again, as after an update" 'sudo "$APP/Contents/Resources/service.sh" install "$USER" "$DATA" "$HELPER"'
+
+echo "--- Protection follows the app"
+is_on() { [ "$(lookup check.netguard.internal)" = 127.0.0.2 ]; }
+is_off() { [ "$(dns_settings)" = "$BEFORE" ] && ! pgrep -f "netguardd serve" >/dev/null; }
+# Prints the seconds until a condition holds, and fails after 15.
+within() { local start; start=$(python3 -c 'import time; print(time.time())')
+    for _ in $(seq 1 60); do if "$1"; then python3 -c "import time; print('      after %.1f s' % (time.time() - $start))"; return 0; fi; sleep 0.2; done; return 1; }
+check "without the app, the DNS settings stay as they were" 'within is_off'
+open -n "$APP" --args -page dashboard
+check "opening the app turns protection on" 'within is_on'
+check "ads are blocked" '[ -z "$(lookup doubleclick.net)" ]'
+pkill -x NetGuard
+check "quitting restores the DNS servers and stops the service" 'within is_off'
+check "nothing is blocked any more" '[ -n "$(lookup doubleclick.net)" ]'
+open -n "$APP" --args -showPanel YES
+check "it works with the menu bar item alone" 'within is_on'
+pkill -9 -x NetGuard
+check "a force quit restores everything too" 'within is_off'
+check "names resolve after a force quit" '[ -n "$(lookup www.apple.com)" ]'
+
+# From here on a stand-in plays the open app, so that the app can be started for each picture.
+hold() { mkfifo /tmp/app-open 2>/dev/null; python3 Tests/app_open.py "$DATA" </tmp/app-open & APP_OPEN=$!; exec 9>/tmp/app-open; sleep 0.5; dig +time=1 +tries=1 @127.0.0.1 wake.test >/dev/null; }
+hold
+check "the stand-in turns protection on" 'within is_on'
+# As after a power cut: the service is gone, and macOS still points to it.
+sudo launchctl bootout system/io.github.kodekit.netguard.dns
+check "macOS still points to NetGuard" '[ "$(dns_settings)" != "$BEFORE" ]'
+kill "$APP_OPEN"; exec 9>&-
+sudo launchctl bootstrap system /Library/LaunchDaemons/io.github.kodekit.netguard.dns.plist
+check "the next start of the Mac restores the DNS servers" 'within is_off'
+hold
+check "and protection can start again" 'within is_on'
 dns_settings
 "$HELPER" status
 check "service works with user rights" '[ "$(ps -o user= -p "$(pgrep -f "netguardd serve")" | tr -d " ")" = "$USER" ]'
@@ -175,7 +207,7 @@ check "the app did not crash" '! ls "$HOME/Library/Logs/DiagnosticReports" 2>/de
 check "service updated the list by itself" 'python3 -c "import json,os,sys; sys.exit(json.load(open(os.path.expanduser(\"~/Library/Application Support/NetGuard/lists.json\")))[\"urlhaus\"][\"lastChecked\"] < 1e9)"'
 check "files still belong to the user" '[ -z "$(find "$DATA" ! -user "$USER")" ]'
 
-echo "--- Uninstall"
+echo "--- Uninstall, while the app is open"
 check "uninstall succeeds" 'sudo "$APP/Contents/Resources/service.sh" uninstall'
 check "DNS settings are restored" '[ "$(dns_settings)" = "$BEFORE" ]'
 check "nothing is left in system folders" '[ ! -e "/Library/Application Support/NetGuard" ] && [ ! -e /Library/LaunchDaemons/io.github.kodekit.netguard.dns.plist ]'

@@ -131,7 +131,7 @@ extension AppModel {
     var stateColor: Color {
         switch state {
         case .protected: return Theme.green
-        case .attention, .paused: return Theme.orange
+        case .attention, .paused, .starting: return Theme.orange
         case .off, .notSetUp: return Theme.red
         }
     }
@@ -140,6 +140,7 @@ extension AppModel {
     var shortTitle: String {
         switch state {
         case .protected: return "Protection is on"
+        case .starting: return "Starting"
         case .paused: return "Paused"
         case .attention: return "Attention"
         case .off: return "Protection is off"
@@ -151,6 +152,7 @@ extension AppModel {
         switch state {
         case .protected: return "checkmark.shield"
         case .attention: return "exclamationmark.shield"
+        case .starting: return "shield"
         case .paused: return "pause.circle"
         case .off, .notSetUp: return "shield.slash"
         }

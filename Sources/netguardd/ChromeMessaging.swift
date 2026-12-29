@@ -19,6 +19,7 @@ final class ChromeMessaging {
     private var nextChange: DispatchSourceTimer?
     private var pendingReload = false
     private var fileDates: [Date?] = []
+    private var waitsForAppToClose = false
 
     init(store: DataStore) {
         self.store = store
@@ -45,7 +46,7 @@ final class ChromeMessaging {
         host.needsRules = { [unowned self] in compile() }
         host.requestsBlocked = { [unowned self] in control(ControlRequest(.record, blocked: $0)) }
         host.openApp = { Self.start("/usr/bin/open", ["-b", NetGuardInfo.bundleID]) }
-        queue.sync { startWatching(); scheduleNextChange() }
+        queue.sync { startWatching(); scheduleNextChange(); followApp() }
 
         while let header = Self.read(4) {
             let length = Int(header.withUnsafeBytes { $0.loadUnaligned(as: UInt32.self) })
@@ -98,7 +99,7 @@ final class ChromeMessaging {
     }
 
     private func dates() -> [Date?] {
-        [store.settingsURL, store.dnsRulesURL, store.browserRulesURL, store.browserElementsURL, store.pauseURL].map {
+        [store.settingsURL, store.dnsRulesURL, store.browserRulesURL, store.browserElementsURL, store.pauseURL, store.appOpenedURL].map {
             try? FileManager.default.attributesOfItem(atPath: $0.path)[.modificationDate] as? Date
         }
     }
@@ -117,6 +118,17 @@ final class ChromeMessaging {
     private func reload() {
         if host.reload() { send(host.stateMessage()) }
         scheduleNextChange()
+        followApp()
+    }
+
+    /// The folder shows when the app opens. When it closes, its lock ends.
+    private func followApp() {
+        guard !waitsForAppToClose, AppPresence.isAppOpen(store) else { return }
+        waitsForAppToClose = true
+        AppPresence.whenAppCloses(store, on: queue) { [unowned self] in
+            waitsForAppToClose = false
+            reload()
+        }
     }
 
     private func scheduleNextChange() {
