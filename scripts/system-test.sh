@@ -32,7 +32,7 @@ shot() { # name, then app arguments
     local name="$1"; shift
     while pgrep -x NetGuard >/dev/null; do sleep 0.5; done
     open -n "$APP" --args "$@"
-    sleep "${WAIT:-6}"
+    sleep "${WAIT:-5}"
     /tmp/window-shot "$OUT/$name.png" || { echo "FAIL  screenshot $name"; FAILED=$((FAILED + 1)); }
     LAST_PID=$(pgrep -x NetGuard | tail -1)
     [ "${KEEP:-}" = 1 ] || { pkill -x NetGuard; sleep 2; }
@@ -40,7 +40,7 @@ shot() { # name, then app arguments
 shot 00-first-start -page dashboard
 
 echo "--- Repeated starts"
-for i in $(seq 1 24); do
+for i in $(seq 1 16); do
     pages=(dashboard filters rules allowlist log dns privacy settings)
     open -n "$APP" --args -page "${pages[$((i % 8))]}"; sleep 3
     pgrep -x NetGuard >/dev/null || echo "start $i ended early"

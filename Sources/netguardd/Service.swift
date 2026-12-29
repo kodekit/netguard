@@ -42,11 +42,12 @@ final class Service {
                 answer: { [unowned self] in inspect($0, $1, query: $2) },
                 servers: { [unowned self] in resolvers.servers },
                 upstreamHealth: { [unowned self] in upstreamError = $0 }))
+            // Creates its socket file before the first query, because `Privileges.asRoot` changes the whole process.
+            control = ControlServer(path: store.controlSocketURL.path, queue: queue) { [unowned self] in respond(to: $0) }
+            control.start()
             server.start(udp: udp, tcp: tcp)
             startHousekeeping()
         }
-        control = ControlServer(path: store.controlSocketURL.path, queue: queue) { [unowned self] in respond(to: $0) }
-        control.start()
         saveOnTermination()
     }
 

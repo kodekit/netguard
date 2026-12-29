@@ -106,10 +106,13 @@ enum SystemDNS {
     }
 }
 
+/// SafariServices fails with an unrecognized selector when two background threads use it for the first time at once,
+/// so every call starts on the main thread. The calls return at once and answer later.
+@MainActor
 enum SafariBridge {
     static func isEnabled() async -> Bool {
         await withCheckedContinuation { continuation in
-            SFContentBlockerManager.getStateOfContentBlocker(withIdentifier: NetGuardInfo.safariExtensionID) { state, _ in
+            SFContentBlockerManager.getStateOfContentBlocker(withIdentifier: NetGuardInfo.safariExtensionID) { @Sendable state, _ in
                 continuation.resume(returning: state?.isEnabled ?? false)
             }
         }
@@ -118,13 +121,13 @@ enum SafariBridge {
     /// Makes Safari compile the current rules. Returns a message when that fails.
     static func reload() async -> String? {
         await withCheckedContinuation { continuation in
-            SFContentBlockerManager.reloadContentBlocker(withIdentifier: NetGuardInfo.safariExtensionID) { error in
+            SFContentBlockerManager.reloadContentBlocker(withIdentifier: NetGuardInfo.safariExtensionID) { @Sendable error in
                 continuation.resume(returning: error?.localizedDescription)
             }
         }
     }
 
     static func openSettings() {
-        SFSafariApplication.showPreferencesForExtension(withIdentifier: NetGuardInfo.safariExtensionID) { _ in }
+        SFSafariApplication.showPreferencesForExtension(withIdentifier: NetGuardInfo.safariExtensionID) { @Sendable _ in }
     }
 }
