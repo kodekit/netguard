@@ -1,5 +1,8 @@
 import AppKit
 
-let delegate = AppDelegate()
-NSApplication.shared.delegate = delegate
-NSApplication.shared.run()
+MainActor.assumeIsolated {
+    let delegate = AppDelegate()
+    NSApplication.shared.delegate = delegate
+    // The application does not retain its delegate.
+    withExtendedLifetime(delegate) { NSApplication.shared.run() }
+}
