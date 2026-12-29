@@ -18,7 +18,7 @@
 | `netguardd` | `serve` answers DNS. `update` downloads and compiles lists in a short-lived process. |
 | `netguardd chrome` | Same program, started by the browser. Answers the extension and saves its changes in the settings of the app. |
 | `Extension` | Applies the answers in the browser. Holds no lists or settings of its own. |
-| `NetGuard` | SwiftUI window and menu bar panel, AppKit life cycle. Optional once set up. |
+| `NetGuard` | SwiftUI window and menu bar panel, AppKit life cycle. Filtering stops when it ends. |
 | `Resources/service.sh` | The only code that runs as root: installs, removes and restores DNS settings. |
 
 ## Decisions
@@ -32,6 +32,11 @@ and the service works with the user's rights. If it crashes, launchd keeps the s
 
 **Compiled rule file.** Domains are 64-bit hashes in an open-addressing table that is mapped from disk. A decision takes
 microseconds and the table does not count as dirty memory. Damaged files are refused and DNS continues unfiltered.
+
+**Protection lasts as long as the app is open.** The app holds a file lock (`AppPresence.swift`) that the kernel releases when it ends, also after
+a crash or a force quit. The service and the browser helpers wait for that without polling. While the app is open, `AppSession.swift` points
+macOS to NetGuard. When it ends, the service puts the user's DNS servers back and stops. The app wakes it with a packet to port 53, where
+launchd still listens, so no password is needed. After a power cut, launchd starts the service at boot, finds no app and restores the servers.
 
 **No cache.** macOS already caches answers. A second cache would only make allow rules slower to take effect. When a rule changes, the
 service asks `mDNSResponder` to drop its cache, so Block and Allow work at once.
@@ -70,7 +75,8 @@ on YouTube's format and can need an update when that changes.
 
 - macOS blocks packets to the local network, where most DNS resolvers are, unless the sender is root or has a permission
   ([TN3179](https://developer.apple.com/documentation/technotes/tn3179-understanding-local-network-privacy)). The service starts as root, switches its effective
-  user at once, and raises it only to open an upstream socket and to signal `mDNSResponder`. Files are never opened as root.
+  user at once, and raises it only to open an upstream socket, to signal `mDNSResponder` and to start `service.sh`,
+  a copy that only root can change. Files are never opened as root.
 - The service listens on 127.0.0.1 only. Each upstream query uses a new random port and ID (RFC 5452).
 - The control socket is in a folder that only the user can open, and the peer's user ID is checked.
 - Lists need HTTPS, also after redirects. Size limits, a format check and a shrink check run before a list replaces the

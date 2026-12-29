@@ -18,7 +18,11 @@ Everything runs on your Mac. There is no account, no analytics and no NetGuard s
    Go to **System Settings > Privacy & Security** and choose **Open Anyway**.
 3. Choose **Set Up Protection** and enter your password once.
 
-DNS servers that you entered by hand stay in use: NetGuard forwards to them in the same order and puts them back when you remove it.
+**NetGuard protects only while it is open.** Closing the window leaves it in the menu bar, and protection stays on. **Quit NetGuard** stops all
+blocking, also in the browser, and gives the Mac its own DNS servers back. Opening and quitting need no password. After a restart, open it
+again, or turn on **Settings > Open at login**.
+
+DNS servers that you entered by hand stay in use: NetGuard forwards to them in the same order and puts them back when you quit it.
 
 After an update from an earlier version, the dashboard shows **Repair**. It replaces the DNS service and needs your password again.
 
