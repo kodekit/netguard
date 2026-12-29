@@ -16,6 +16,9 @@ check() { if eval "$2"; then echo "ok    $1"; else echo "FAIL  $1"; FAILED=$((FA
 lookup() { dscacheutil -q host -a name "$1" | awk '/^ip_address/ { print $2; exit }'; }
 dns_settings() { networksetup -listallnetworkservices | tail -n +2 | sed 's/^\*//' | while IFS= read -r s; do echo "$s: $(networksetup -getdnsservers "$s" | tr '\n' ' ')"; done; }
 
+# Asks again on each round, because a start that macOS delayed can appear after the first request.
+quit_app() { for _ in $(seq 1 40); do pkill -x NetGuard || return 0; sleep 0.5; done; echo "FAIL  the app does not quit"; FAILED=$((FAILED + 1)); pkill -9 -x NetGuard; }
+
 ditto dist/NetGuard.app "$APP"
 BEFORE="$(dns_settings)"
 echo "--- DNS before"; echo "$BEFORE"
@@ -30,12 +33,12 @@ echo "--- Screens before setup"
 swiftc -O scripts/window-shot.swift -o /tmp/window-shot
 shot() { # name, then app arguments
     local name="$1"; shift
-    while pgrep -x NetGuard >/dev/null; do sleep 0.5; done
+    quit_app
     open -n "$APP" --args "$@"
     sleep "${WAIT:-5}"
     /tmp/window-shot "$OUT/$name.png" || { echo "FAIL  screenshot $name"; FAILED=$((FAILED + 1)); }
     LAST_PID=$(pgrep -x NetGuard | tail -1)
-    [ "${KEEP:-}" = 1 ] || { pkill -x NetGuard; sleep 2; }
+    [ "${KEEP:-}" = 1 ] || { quit_app; }
 }
 shot 00-first-start -page dashboard
 
@@ -44,8 +47,7 @@ for i in $(seq 1 16); do
     pages=(dashboard filters rules allowlist log dns privacy settings)
     open -n "$APP" --args -page "${pages[$((i % 8))]}"; sleep 3
     pgrep -x NetGuard >/dev/null || echo "start $i ended early"
-    pkill -x NetGuard
-    while pgrep -x NetGuard >/dev/null; do sleep 0.2; done
+    quit_app
 done
 
 echo "--- Install"
