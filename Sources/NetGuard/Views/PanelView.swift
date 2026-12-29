@@ -19,8 +19,8 @@ struct PanelView: View {
                     Button("Open NetGuard") { model.openMainWindow() }
                     Button("Settings") { model.page = .settings; model.openMainWindow() }
                     Divider()
-                    Button("Pause DNS for 30 seconds") { model.pause(seconds: 30) }
-                    Button("Pause DNS for 5 minutes") { model.pause(seconds: 300) }
+                    Button("Pause for 30 seconds") { model.pause(seconds: 30) }
+                    Button("Pause for 5 minutes") { model.pause(seconds: 300) }
                     Divider()
                     // The DNS service is separate, so filtering continues after the app quits.
                     Button("Quit (protection stays on)") { NSApp.terminate(nil) }

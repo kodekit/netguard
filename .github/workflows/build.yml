@@ -29,8 +29,21 @@ jobs:
       - name: WebKit rules test
         run: |
           swiftc Tests/Integration/webkit_test.swift -o /tmp/webkit-test
-          dist/NetGuard.app/Contents/MacOS/netguardd update --data /tmp/lists
+          dist/NetGuard.app/Contents/MacOS/netguardd update --browsers --data /tmp/lists
           /tmp/webkit-test dist/NetGuard.app/Contents/MacOS/netguardd /tmp/lists/safari.json
+      - name: Get the test browser
+        run: |
+          npm install --silent --no-audit --no-fund --prefix /tmp/browser playwright@1.63.0
+          /tmp/browser/node_modules/.bin/playwright install chromium
+          echo "NODE_PATH=/tmp/browser/node_modules" >> "$GITHUB_ENV"
+      - name: Chrome extension test
+        run: |
+          mkdir -p results
+          node Tests/Browser/chrome_test.js dist/NetGuard.app/Contents/MacOS/netguardd results
+          DATA=/tmp/lists node Tests/Browser/chrome_test.js dist/NetGuard.app/Contents/MacOS/netguardd
+      - name: Print screenshots
+        if: always() && startsWith(github.ref, 'refs/heads/claude/')
+        run: scripts/print-shots.sh results
       - uses: actions/upload-artifact@v4
         with:
           name: NetGuard-app
@@ -44,17 +57,18 @@ jobs:
       - uses: actions/checkout@v4
       - name: Build app
         run: STRIP=no scripts/build-app.sh
+      - name: Get the test browser
+        run: |
+          npm install --silent --no-audit --no-fund --prefix /tmp/browser playwright@1.63.0
+          /tmp/browser/node_modules/.bin/playwright install chromium
+          echo "NODE_PATH=/tmp/browser/node_modules" >> "$GITHUB_ENV"
       - name: System test
         run: scripts/system-test.sh results
 
       # Lets a reviewer without access to artifacts decode the pictures from the log. Test branches only.
       - name: Print screenshots
         if: always() && startsWith(github.ref, 'refs/heads/claude/')
-        run: |
-          for file in results/*.png; do
-            sips -s format jpeg -s formatOptions 80 "$file" --out /tmp/shot.jpg >/dev/null || continue
-            echo "SHOT $(basename "$file") $(base64 -i /tmp/shot.jpg | tr -d '\n')"
-          done
+        run: scripts/print-shots.sh results
 
       - uses: actions/upload-artifact@v4
         if: always()

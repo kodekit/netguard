@@ -19,6 +19,8 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$SAFARI/Contents/MacOS
 cp "$BIN/NetGuard" "$BIN/netguardd" "$APP/Contents/MacOS/"
 cp Resources/App-Info.plist "$APP/Contents/Info.plist"
 cp Resources/service.sh "$APP/Contents/Resources/"
+cp -R Extension "$APP/Contents/Resources/Extension"
+rm "$APP/Contents/Resources/Extension/README.md"
 cp Resources/Safari-Info.plist "$SAFARI/Contents/Info.plist"
 
 # App extensions start in _NSExtensionMain instead of main().

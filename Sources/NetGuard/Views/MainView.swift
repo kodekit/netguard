@@ -23,6 +23,7 @@ struct MainView: View {
         } message: {
             Text(model.errorMessage ?? "")
         }
+        .sheet(isPresented: $model.isChromeSetupOpen) { ChromeSetupView() }
         .onChange(of: model.page) { Task { await model.refresh() } }
     }
 
@@ -122,6 +123,13 @@ struct MasterSwitch: View {
 }
 
 extension AppModel {
+    /// Browser lists are compiled only once a browser uses them, so a count of zero would look like a failure.
+    func ruleCount(of list: FilterList) -> String {
+        guard list.enabled else { return "Off" }
+        if list.layers == .browser && !settings.chromeInUse && !settings.safariInUse { return "Waits for a browser" }
+        return "\((listStates[list.id]?.ruleCount ?? 0).formatted()) rules"
+    }
+
     var stateColor: Color {
         switch state {
         case .protected: return Theme.green

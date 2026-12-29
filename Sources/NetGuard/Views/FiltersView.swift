@@ -37,9 +37,11 @@ struct FiltersView: View {
 
     private var summary: String {
         let report = model.report ?? CompileReport()
-        var text = "\(report.dnsRules.formatted()) DNS rules and \(report.safariRules.formatted()) Safari rules."
-        if report.safariOmitted > 0 { text += " \(report.safariOmitted.formatted()) rules exceed Safari’s limit and are left out." }
-        return text
+        var parts = ["\(report.dnsRules.formatted()) DNS rules"]
+        if report.chromeRules > 0 { parts.append("\(report.chromeRules.formatted()) Chrome rules") }
+        if report.safariRules > 0 { parts.append("\(report.safariRules.formatted()) Safari rules") }
+        let omitted = report.chromeOmitted + report.safariOmitted
+        return parts.formatted(.list(type: .and)) + "." + (omitted > 0 ? " \(omitted.formatted()) rules exceed a browser’s limit and are left out." : "")
     }
 }
 
@@ -64,7 +66,7 @@ private struct FilterRow: View {
             }
             Spacer()
             VStack(alignment: .trailing, spacing: 2) {
-                Text(list.enabled ? "\((state?.ruleCount ?? 0).formatted()) rules" : "Off").monospacedDigit()
+                Text(model.ruleCount(of: list)).monospacedDigit()
                 Text(detail(state)).font(.caption).foregroundStyle(Theme.secondary)
                     .help(unsupported(state))
             }
@@ -89,7 +91,7 @@ private struct FilterRow: View {
     }
 
     private var layers: String {
-        list.layers == [.dns, .safari] ? "DNS and Safari" : list.layers.contains(.dns) ? "DNS" : "Safari"
+        list.layers == [.dns, .browser] ? "DNS and browser" : list.layers.contains(.dns) ? "DNS" : "Browser"
     }
 
     private func detail(_ state: FilterListState?) -> String {
@@ -110,7 +112,7 @@ private struct AddListView: View {
     @State private var name = ""
     @State private var address = ""
     @State private var category = FilterCategory.custom
-    @State private var layers: FilterLayers = [.dns, .safari]
+    @State private var layers: FilterLayers = [.dns, .browser]
     @State private var problem: String?
 
     var body: some View {
@@ -121,9 +123,9 @@ private struct AddListView: View {
                 TextField("Name", text: $name, prompt: Text("Optional"))
                 Picker("Category", selection: $category) { ForEach(FilterCategory.allCases) { Text($0.title).tag($0) } }
                 Picker("Used by", selection: $layers) {
-                    Text("DNS and Safari").tag(FilterLayers([.dns, .safari]))
+                    Text("DNS and browser").tag(FilterLayers([.dns, .browser]))
                     Text("DNS").tag(FilterLayers.dns)
-                    Text("Safari").tag(FilterLayers.safari)
+                    Text("Browser").tag(FilterLayers.browser)
                 }
             }
             if let problem { Text(problem).foregroundStyle(Theme.orange) }

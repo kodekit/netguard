@@ -2,9 +2,10 @@ import CLaunch
 import Foundation
 import NetGuardCore
 
-// One binary does three jobs, so memory used while compiling lists is returned to the system when that process ends:
+// One binary does several jobs, so memory used while compiling lists is returned to the system when that process ends:
 //   netguardd serve   answers DNS queries (started by launchd)
 //   netguardd update  downloads lists, compiles rules and tells the service to reload
+//   netguardd chrome   serves the Chrome extension (started by Chrome)
 //   netguardd bench   measures lookups on the compiled rules
 
 setvbuf(stdout, nil, _IOLBF, 0)
@@ -17,7 +18,9 @@ func fail(_ message: String) -> Never {
 
 Privileges.dropPermanently()
 
-let arguments = CommandLine.arguments.dropFirst()
+var arguments = CommandLine.arguments.dropFirst()
+// Chrome starts the program with the address of the extension as its first argument.
+if arguments.first?.hasPrefix("chrome-extension://") == true { arguments = ["chrome"] + arguments }
 func option(_ name: String) -> String? {
     guard let index = arguments.firstIndex(of: name), index + 1 < arguments.endIndex else { return nil }
     return arguments[index + 1]
@@ -53,12 +56,20 @@ case "update":
             _ = try await FilterUpdater(store: store).update(
                 lists, intervalHours: settings.updateIntervalHours, force: arguments.contains("--force"))
         }
-        let report = try RuleCompiler.compile(store, settings: settings)
-        print("DNS rules: \(report.dnsRules)  Safari rules: \(report.safariRules)  left out: \(report.safariOmitted)")
+        let report = try RuleCompiler.compile(store, settings: settings, forBrowsers: arguments.contains("--browsers"))
+        print("DNS rules: \(report.dnsRules)  Chrome rules: \(report.chromeRules)  Safari rules: \(report.safariRules)  left out: \(report.chromeOmitted + report.safariOmitted)")
         _ = try? ControlClient.send(ControlRequest(.reload), to: store)
     } catch {
         fail(error.localizedDescription)
     }
+
+case "chrome":
+    guard arguments.contains(ChromeConnection.origin) else { fail("only the NetGuard extension may connect") }
+    ChromeMessaging(store: store).run()
+
+case "register-chrome":
+    guard let binary = Bundle.main.executableURL else { fail("cannot find this program") }
+    do { try ChromeConnection.register(binary) } catch { fail(error.localizedDescription) }
 
 case "status":
     do {
@@ -85,7 +96,7 @@ case "bench":
 default:
     print("""
         netguardd \(NetGuardInfo.version)
-        usage: netguardd serve [--port N] [--user NAME] | update [--force] [--compile-only] [--list ID] | status | probe [--port N] [--resolve NAME] | explain --domain NAME | bench
+        usage: netguardd serve [--port N] [--user NAME] | update [--force] [--compile-only] [--browsers] [--list ID] | register-chrome | status | probe [--port N] [--resolve NAME] | explain --domain NAME | bench
                every command accepts --data FOLDER
         """)
     exit(arguments.isEmpty ? 0 : 1)

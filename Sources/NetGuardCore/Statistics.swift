@@ -8,15 +8,26 @@ public struct LogEntry: Codable, Identifiable, Equatable {
     public var decision: Decision
     /// Set when an alias led to the decision.
     public var alias: String?
+    /// The browser that blocked the request, or nil for DNS.
+    public var browser: String?
 
-    public init(id: UInt64, time: Date, domain: String, type: String, decision: Decision, alias: String?) {
+    public init(id: UInt64, time: Date, domain: String, type: String, decision: Decision, alias: String?, browser: String? = nil) {
         self.id = id
         self.time = time
         self.domain = domain
         self.type = type
         self.decision = decision
         self.alias = alias
+        self.browser = browser
     }
+}
+
+/// A request that page filtering stopped inside a browser.
+public struct BrowserBlock: Codable, Equatable {
+    public var domain: String
+    public var type: String
+    public var decision: Decision
+    public var browser: String
 }
 
 /// Fixed-size log that lives in memory only. It disappears when the service stops.
@@ -28,9 +39,9 @@ public struct RequestLog {
 
     public init(capacity: Int = 4000) { self.capacity = capacity }
 
-    public mutating func append(_ domain: String, _ type: String, _ decision: Decision, alias: String?, at time: Date) {
+    public mutating func append(_ domain: String, _ type: String, _ decision: Decision, alias: String?, browser: String? = nil, at time: Date) {
         lastID += 1
-        let entry = LogEntry(id: lastID, time: time, domain: domain, type: type, decision: decision, alias: alias)
+        let entry = LogEntry(id: lastID, time: time, domain: domain, type: type, decision: decision, alias: alias, browser: browser)
         if entries.count < capacity { entries.append(entry) } else { entries[next] = entry }
         next = (next + 1) % capacity
     }

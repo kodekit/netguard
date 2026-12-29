@@ -35,6 +35,7 @@ final class Service {
     func start(udp: Int32, tcp: Int32) {
         try? store.createFolders()
         queue.sync {
+            pausedUntil = store.loadPause()
             resolvers.watch(on: queue)
             reload()
             server = DNSServer(queue: queue, handlers: .init(
@@ -90,6 +91,14 @@ final class Service {
         if settings.logEnabled { log.append(name, DNSMessage.typeName(question.type), decision, alias: alias, at: now) }
     }
 
+    /// Counts what a browser blocked. The DNS counters stay as they are, because these requests never reached DNS.
+    private func record(_ block: BrowserBlock) {
+        let now = Date()
+        statistics.record(block.domain, block.decision, countsQuery: false, at: now)
+        statisticsChanged = true
+        if settings.logEnabled { log.append(block.domain, block.type, block.decision, alias: nil, browser: block.browser, at: now) }
+    }
+
     // MARK: State
 
     private func reload() {
@@ -107,13 +116,18 @@ final class Service {
         case .status: break
         case .statistics: response.statistics = statistics
         case .log: response.log = log.entries(after: request.after ?? 0, limit: min(request.limit ?? 1000, log.capacity))
-        case .pause: pausedUntil = Date().addingTimeInterval(Double(min(max(request.seconds ?? 30, 1), 86_400)))
-        case .resume: pausedUntil = nil
+        case .pause:
+            pausedUntil = Date().addingTimeInterval(Double(min(max(request.seconds ?? 30, 1), 86_400)))
+            store.savePause(until: pausedUntil)
+        case .resume:
+            pausedUntil = nil
+            store.savePause(until: nil)
         case .reload: reload()
         case .clearLog: log.clear()
         case .resetStatistics:
             statistics = Statistics()
             saveStatistics()
+        case .record: request.blocked?.forEach(record)
         case .explain: response.decision = request.domain.map(policy.decide)
         }
         var status = ServiceStatus()

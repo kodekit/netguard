@@ -50,7 +50,8 @@ final class StoreTests: XCTestCase {
         let file = store.root.appendingPathComponent("mine.txt")
         try Data("||ads.example^\nsite.example##.promo\n".utf8).write(to: file)
         var settings = Settings()
-        settings.lists = [FilterList(id: "mine", name: "Mine", url: file, category: .custom, layers: [.dns, .safari], enabled: true)]
+        settings.lists = [FilterList(id: "mine", name: "Mine", url: file, category: .custom, layers: [.dns, .browser], enabled: true)]
+        settings.safariInUse = true
         _ = try await FilterUpdater(store: store).update(settings.lists, intervalHours: 24, force: false)
         let report = try RuleCompiler.compile(store, settings: settings)
         XCTAssertEqual(report.dnsRules, 1)

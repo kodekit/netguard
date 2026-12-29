@@ -30,7 +30,8 @@ public struct FilterLayers: OptionSet, Codable, Hashable {
     public let rawValue: Int
     public init(rawValue: Int) { self.rawValue = rawValue }
     public static let dns = FilterLayers(rawValue: 1)
-    public static let safari = FilterLayers(rawValue: 2)
+    /// Page filtering in Chrome and Safari.
+    public static let browser = FilterLayers(rawValue: 2)
 }
 
 public struct FilterList: Codable, Identifiable, Hashable {
@@ -96,9 +97,9 @@ public struct UserRule: Codable, Identifiable, Hashable {
     /// Where the rule takes effect, in words.
     public var scope: String {
         switch FilterParser.parse(Substring(text)) {
-        case .hosts: return "DNS and Safari"
-        case .cosmetic: return "Safari"
-        case .network(let rule): return DNSRuleCompiler.target(of: rule) == nil ? "Safari" : "DNS and Safari"
+        case .hosts: return "DNS and browser"
+        case .cosmetic: return "Browser"
+        case .network(let rule): return DNSRuleCompiler.target(of: rule) == nil ? "Browser" : "DNS and browser"
         default: return "None"
         }
     }
@@ -117,15 +118,15 @@ public struct AllowlistEntry: Codable, Identifiable, Hashable {
     public enum Scope: String, Codable, CaseIterable, Identifiable {
         /// Lets the host resolve. Other hosts on the same page are still filtered.
         case dns
-        /// Turns off Safari filtering on pages of this site.
+        /// Turns off page filtering in the browser on this site.
         case site
         case both
         public var id: String { rawValue }
         public var title: String {
             switch self {
             case .dns: return "Host in DNS"
-            case .site: return "Pages in Safari"
-            case .both: return "DNS and Safari"
+            case .site: return "Pages in browser"
+            case .both: return "DNS and browser"
             }
         }
     }
@@ -145,12 +146,21 @@ public struct AllowlistEntry: Codable, Identifiable, Hashable {
     }
 
     public func isActive(at date: Date = Date()) -> Bool { expires.map { $0 > date } ?? true }
+
+    /// True when the entry turns off page filtering on `host`.
+    public func coversPages(of host: String) -> Bool {
+        scope != .dns && isActive() && (host == domain || (includeSubdomains && host.hasSuffix("." + domain)))
+    }
 }
 
 public struct Settings: Codable, Equatable {
     public var protectionEnabled = true
     public var dnsEnabled = true
     public var safariEnabled = true
+    public var chromeEnabled = true
+    /// Set once the extension of that browser is found. Until then its rules are not compiled, which saves time and disk space.
+    public var safariInUse = false
+    public var chromeInUse = false
     public var lists: [FilterList] = FilterCatalog.lists
     public var userRules: [UserRule] = []
     public var allowlist: [AllowlistEntry] = []
@@ -177,6 +187,9 @@ public struct Settings: Codable, Equatable {
         try read(.protectionEnabled, into: &protectionEnabled)
         try read(.dnsEnabled, into: &dnsEnabled)
         try read(.safariEnabled, into: &safariEnabled)
+        try read(.chromeEnabled, into: &chromeEnabled)
+        try read(.safariInUse, into: &safariInUse)
+        try read(.chromeInUse, into: &chromeInUse)
         try read(.lists, into: &lists)
         try read(.userRules, into: &userRules)
         try read(.allowlist, into: &allowlist)
@@ -197,11 +210,11 @@ public struct Settings: Codable, Equatable {
 public enum FilterCatalog {
     public static let lists: [FilterList] = [
         list("adguard-dns", "AdGuard DNS filter", "https://adguardteam.github.io/AdGuardSDNSFilter/Filters/filter.txt", .ads, .dns, true),
-        list("easylist", "EasyList", "https://easylist.to/easylist/easylist.txt", .ads, .safari, true),
-        list("easyprivacy", "EasyPrivacy", "https://easylist.to/easylist/easyprivacy.txt", .privacy, .safari, true),
+        list("easylist", "EasyList", "https://easylist.to/easylist/easylist.txt", .ads, .browser, true),
+        list("easyprivacy", "EasyPrivacy", "https://easylist.to/easylist/easyprivacy.txt", .privacy, .browser, true),
         list("urlhaus", "URLhaus malicious sites", "https://adguardteam.github.io/HostlistsRegistry/assets/filter_11.txt", .security, .dns, true),
         list("apple-telemetry", "HaGeZi Apple telemetry", "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/native.apple.txt", .privacy, .dns, false),
-        list("easylist-cookies", "EasyList Cookie notices", "https://ublockorigin.github.io/uAssetsCDN/thirdparties/easylist-cookies.txt", .annoyances, .safari, false),
+        list("easylist-cookies", "EasyList Cookie notices", "https://ublockorigin.github.io/uAssetsCDN/thirdparties/easylist-cookies.txt", .annoyances, .browser, false),
     ]
 
     private static func list(

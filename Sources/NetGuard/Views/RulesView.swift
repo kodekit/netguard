@@ -114,7 +114,7 @@ struct RuleEditor: View {
             Group {
                 if let problem, !isEmpty { Text(problem).foregroundStyle(Theme.orange) }
                 else if !text.isEmpty { Text("\(text)   (\(UserRule(text: text).scope))").font(.callout.monospaced()).foregroundStyle(Theme.secondary) }
-                else { Text(kind == .hide ? "Hiding works in Safari only." : "Subdomains are included.").foregroundStyle(Theme.secondary) }
+                else { Text(kind == .hide ? "Hiding works in browsers with the NetGuard extension." : "Subdomains are included.").foregroundStyle(Theme.secondary) }
             }
             .lineLimit(2)
             HStack {

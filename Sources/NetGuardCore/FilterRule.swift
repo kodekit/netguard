@@ -105,13 +105,19 @@ public enum FilterParser {
         "ip6-localnet", "ip6-mcastprefix", "ip6-allnodes", "ip6-allrouters", "ip6-allhosts", "0.0.0.0",
     ]
 
+    private static let fileExtensions: Set<String> = [
+        "js", "php", "asp", "aspx", "cgi", "html", "htm", "gif", "png", "jpg", "jpeg", "webp", "svg", "css", "json", "xml", "swf", "mp4",
+    ]
+
     private static func parseHosts(_ line: String) -> FilterLine? {
         let content = line.split(separator: "#", maxSplits: 1, omittingEmptySubsequences: false)[0]
         let fields = content.split(whereSeparator: { $0 == " " || $0 == "\t" })
         guard let first = fields.first else { return .empty }
         if fields.count == 1 {
             // A bare domain per line. Anything with rule syntax is not a host name and falls through.
-            guard first.contains("."), !first.hasPrefix("."), !first.hasSuffix("."),
+            // The same goes for a file name such as "-banner.js", which is a pattern for part of an address.
+            guard first.contains("."), let start = first.first, start.isLetter || start.isNumber, !first.hasSuffix("."),
+                  !fileExtensions.contains(first.split(separator: ".").last!.lowercased()),
                   let name = DomainName.normalize(first) else { return nil }
             return .hosts([name])
         }

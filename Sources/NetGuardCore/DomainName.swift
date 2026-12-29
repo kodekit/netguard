@@ -49,6 +49,12 @@ public enum DomainName {
         Array(name.utf8).withUnsafeBufferPointer { hash($0) }
     }
 
+    /// The name and each parent domain: a.b.com, b.com, com.
+    public static func suffixes(of name: String) -> [String] {
+        let labels = name.split(separator: ".")
+        return labels.indices.map { labels[$0...].joined(separator: ".") }
+    }
+
     /// Calls `body` for the name and each parent domain: a.b.com, b.com, com. Stops when `body` returns false.
     @inline(__always)
     public static func forEachSuffix(

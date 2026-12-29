@@ -28,6 +28,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
             DispatchQueue.main.asyncAfter(deadline: .now() + 1) { self.togglePanel() }
         } else if !wasStartedAtLogin {
             showWindow()
+            // For screenshots: NetGuard -showChromeSetup YES
+            if UserDefaults.standard.bool(forKey: "showChromeSetup") { model.setUpChrome() }
         }
     }
 

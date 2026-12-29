@@ -25,7 +25,7 @@ struct LogView: View {
                 TextField("Search domain, rule or list", text: $model.logSearch).textFieldStyle(.roundedBorder).frame(maxWidth: 320)
                 Picker("Decision", selection: $filter) { ForEach(Filter.allCases) { Text($0.rawValue).tag($0) } }
                     .pickerStyle(.segmented).labelsHidden().fixedSize()
-                Picker("Type", selection: $type) { ForEach(["All types", "A", "AAAA", "HTTPS", "TXT", "PTR", "SRV"], id: \.self) { Text($0) } }
+                Picker("Type", selection: $type) { ForEach(["All types", "Browser", "A", "AAAA", "HTTPS", "TXT", "PTR", "SRV"], id: \.self) { Text($0) } }
                     .labelsHidden().fixedSize()
                 Spacer()
                 Text("\(rows.count.formatted()) entries").foregroundStyle(Theme.secondary).monospacedDigit()
@@ -33,7 +33,7 @@ struct LogView: View {
             Table(rows, selection: $selection) {
                 TableColumn("Time") { Text($0.time.formatted(date: .omitted, time: .standard)).monospacedDigit().foregroundStyle(Theme.secondary) }.width(84)
                 TableColumn("Domain") { Text($0.domain).lineLimit(1).truncationMode(.middle).help($0.domain) }
-                TableColumn("Type") { Text($0.type).foregroundStyle(Theme.secondary) }.width(56)
+                TableColumn("Type") { Text($0.type).foregroundStyle(Theme.secondary) }.width(min: 56, ideal: 90, max: 110)
                 TableColumn("Decision") { entry in
                     Label(entry.decision.action.rawValue.capitalized, systemImage: entry.decision.action.symbol)
                         .foregroundStyle(entry.decision.action.color)
@@ -45,7 +45,7 @@ struct LogView: View {
             .overlay {
                 if rows.isEmpty {
                     ContentUnavailableView("No entries", systemImage: "list.bullet.rectangle", description: Text(
-                        model.settings.logEnabled ? "DNS queries appear here as they happen." : "Logging is turned off in Settings."))
+                        model.settings.logEnabled ? "DNS queries and requests blocked in Chrome appear here as they happen." : "Logging is turned off in Settings."))
                 }
             }
             if let entry = model.log.first(where: { $0.id == selection }) { LogDetail(entry: entry) }
@@ -56,7 +56,7 @@ struct LogView: View {
         let search = model.logSearch.lowercased()
         return model.log.reversed().filter { entry in
             (filter.action == nil || entry.decision.action == filter.action)
-                && (type == "All types" || entry.type == type)
+                && (type == "All types" || (type == "Browser" ? entry.browser != nil : entry.type == type))
                 && (search.isEmpty || entry.domain.contains(search) || entry.decision.rule?.lowercased().contains(search) == true
                     || entry.decision.source?.lowercased().contains(search) == true)
         }
@@ -75,7 +75,7 @@ private struct LogDetail: View {
                     if let alias = entry.alias { row("Alias of", alias) }
                     row("Rule", entry.decision.rule ?? "None")
                     row("Source", entry.decision.source ?? "None")
-                    row("Layer", "System DNS")
+                    row("Layer", entry.browser.map { "\($0), page filtering" } ?? "System DNS")
                 }
                 .textSelection(.enabled)
                 Spacer()

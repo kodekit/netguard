@@ -24,7 +24,7 @@ struct DNSView: View {
                     Card { status }
                     Card { resolver }
                     Card { test }
-                    Text("DNS sees domain names only. It cannot hide page elements or block ads that come from the same domain as the page. Safari filtering covers those in Safari.")
+                    Text("DNS sees domain names only. It cannot hide page elements or block ads that come from the same domain as the page. The Chrome extension covers those in Chrome.")
                         .font(.callout).foregroundStyle(Theme.secondary)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -39,7 +39,7 @@ struct DNSView: View {
     private var status: some View {
         VStack(alignment: .leading, spacing: 0) {
             SettingToggle(title: "DNS filtering", detail: "When off, queries still pass through NetGuard but nothing is blocked.",
-                          isOn: model.settings.dnsEnabled) { isOn in model.update { $0.dnsEnabled = isOn } }
+                          isOn: model.settings.dnsEnabled) { isOn in model.update(compiles: true) { $0.dnsEnabled = isOn } }
             Divider()
             SettingRow(title: "Service", detail: model.isInstalled
                        ? (model.status == nil ? "Installed, but not running." : "Running with \(model.status!.rules.formatted()) rules.") : "Not installed.") {

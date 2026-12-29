@@ -1,0 +1,26 @@
+{
+  "manifest_version": 3,
+  "name": "NetGuard",
+  "description": "Blocks ads inside pages. Lists, rules and the allowlist stay in the NetGuard app.",
+  "version": "0.2.0",
+  "minimum_chrome_version": "128",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA2jr2x8TUjD6TuV3qT3lRX9ao4/BTXyTRYXAbR2eMP9Wn5pXuny6mLWVbKTbxVxzNCg1Q7OSbifLcplRPpGpWckVKPf5z548hy6SzSiV41CKBfVg0zIoECGcdL0h+d0vHJbWeXqo5v+4VfUYyJye9XkmLPSjD09XRXzHoDilE8KxJ3yyooGyKqfO6ltIFYWtoMR5PsqHK7rrEIKg9JqMw+fdgd5wZOFNlxOb3VRPMnZkivnRPmS0teECGJZYMfzfRgfeZgxnSo56kTaOP9ipweJgwdL4oXht8jFeSjeCQU94Mg8t8u5oFUhfFStF59Jqg47J2PA7YgYEOBxkwQyTMwwIDAQAB",
+  "permissions": [
+    "declarativeNetRequest",
+    "declarativeNetRequestFeedback",
+    "nativeMessaging",
+    "scripting",
+    "storage"
+  ],
+  "host_permissions": ["http://*/*", "https://*/*"],
+  "background": { "service_worker": "background.js", "type": "module" },
+  "content_scripts": [
+    {
+      "matches": ["http://*/*", "https://*/*"],
+      "js": ["content.js"],
+      "run_at": "document_start",
+      "all_frames": true
+    }
+  ],
+  "action": { "default_title": "NetGuard", "default_popup": "popup.html" }
+}

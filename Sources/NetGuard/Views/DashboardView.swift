@@ -55,7 +55,8 @@ struct DashboardView: View {
                 Button("Resume") { model.resume() }
                 MasterSwitch()
             case .protected:
-                Menu("Pause DNS") {
+                if !model.settings.chromeInUse { Button("Set Up Chrome") { model.setUpChrome() } }
+                Menu("Pause") {
                     Button("30 seconds") { model.pause(seconds: 30) }
                     Button("5 minutes") { model.pause(seconds: 300) }
                     Button("1 hour") { model.pause(seconds: 3600) }
@@ -84,9 +85,9 @@ struct DashboardView: View {
             metric("Trackers blocked", total.trackers, "scope", Theme.blue)
             metric("Threats blocked", total.threats, "exclamationmark.triangle", Theme.orange)
             metric("DNS queries", total.queries, "arrow.left.arrow.right", Theme.green)
-            metric("Active rules", (model.report?.dnsRules ?? 0) + (model.report?.safariRules ?? 0), "bolt", Theme.accent)
+            metric("Active rules", (model.report?.dnsRules ?? 0) + (model.report?.chromeRules ?? 0) + (model.report?.safariRules ?? 0), "bolt", Theme.accent)
         }
-        .help("Blocked counts are DNS queries. Safari does not report what it blocks.")
+        .help("Blocked counts are DNS queries and requests blocked in Chrome. Safari does not report what it blocks.")
     }
 
     private func metric(_ title: String, _ value: Int, _ symbol: String, _ color: Color) -> some View {
@@ -184,7 +185,7 @@ struct DashboardView: View {
                                 Toggle(list.name, isOn: Binding(get: { list.enabled }, set: { model.setList(list, enabled: $0) }))
                                     .toggleStyle(.checkbox)
                                 Spacer()
-                                Text(list.enabled ? "\((model.listStates[list.id]?.ruleCount ?? 0).formatted()) rules" : "Off")
+                                Text(model.ruleCount(of: list))
                                     .monospacedDigit().foregroundStyle(Theme.secondary)
                             }
                         }

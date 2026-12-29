@@ -63,7 +63,7 @@ func compileRules(_ list: String, allowSite: Bool) throws -> String {
     try JSONSerialization.data(withJSONObject: settings).write(to: folder.appendingPathComponent("settings.json"))
     let process = Process()
     process.executableURL = URL(fileURLWithPath: binary)
-    process.arguments = ["update", "--data", folder.path]
+    process.arguments = ["update", "--browsers", "--data", folder.path]
     process.standardOutput = FileHandle.nullDevice
     try process.run()
     process.waitUntilExit()

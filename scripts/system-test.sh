@@ -52,6 +52,7 @@ done
 
 echo "--- Install"
 check "install succeeds" 'sudo "$APP/Contents/Resources/service.sh" install "$USER" "$DATA" "$HELPER"'
+check "install again, as after an update" 'sudo "$APP/Contents/Resources/service.sh" install "$USER" "$DATA" "$HELPER"'
 dns_settings
 "$HELPER" status
 check "service works with user rights" '[ "$(ps -o user= -p "$(pgrep -f "netguardd serve")" | tr -d " ")" = "$USER" ]'
@@ -101,6 +102,31 @@ PY
 python3 /tmp/edit.py
 "$HELPER" update --compile-only
 check "user allow rule wins" '[ -n "$(dig +short @127.0.0.1 bat.bing.com)" ]'
+
+echo "--- Chrome"
+CHROME="$HOME/Library/Application Support/Google/Chrome"
+KEEP=1 shot chrome-setup -page settings -showChromeSetup YES
+check "the app registers with Chrome" 'grep -q "\"path\" : \"$HELPER\"" "$CHROME/NativeMessagingHosts/io.github.kodekit.netguard.json"'
+check "the app puts the extension in place" '[ -f "$DATA/NetGuard for Chrome/manifest.json" ]'
+quit_app
+# As after a download that the user approved in System Settings.
+xattr -w com.apple.quarantine "01c1;00000000;Safari;00000000-0000-0000-0000-000000000000" "$HELPER"
+BROWSER_LOG="$OUT/chrome.txt"
+HOLD=40 node Tests/Browser/live_test.js "$DATA/NetGuard for Chrome" "$CHROME" "$OUT" >"$BROWSER_LOG" 2>&1 &
+BROWSER=$!
+for _ in $(seq 1 90); do grep -q "YouTube player\|video page" "$BROWSER_LOG" && break; kill -0 "$BROWSER" 2>/dev/null || break; sleep 1; done
+sleep 3
+HOST_PROCESS=$(pgrep -f "netguardd chrome-extension")
+echo "Chrome helper:    $(ps -o rss=,%cpu=,time= -p "$HOST_PROCESS")"
+footprint -p "$HOST_PROCESS" 2>/dev/null | grep -m1 -i footprint
+shot dashboard-chrome -page dashboard
+shot settings-chrome -page settings
+shot log-chrome -page log
+wait "$BROWSER" || FAILED=$((FAILED + 1))
+cat "$BROWSER_LOG"
+check "the browser rules are compiled" '[ "$(python3 -c "import json,os; print(json.load(open(os.path.expanduser(\"~/Library/Application Support/NetGuard/compile.json\")))[\"chromeRules\"])")" -gt 1000 ]'
+check "the helper ends with the browser" '! pgrep -f "netguardd chrome-extension"'
+"$HELPER" status
 
 echo "--- Screens"
 for page in dashboard filters rules allowlist log dns privacy settings; do

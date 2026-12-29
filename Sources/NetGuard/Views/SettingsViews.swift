@@ -15,7 +15,7 @@ struct PrivacyView: View {
                     Divider()
                     listToggle("apple-telemetry", "Block Apple telemetry", "Uses the HaGeZi Apple list. Some system suggestions and analytics stop working.")
                     Divider()
-                    listToggle("easylist-cookies", "Hide cookie notices in Safari", "Uses the EasyList Cookie list. A few sites may need the notice to work.")
+                    listToggle("easylist-cookies", "Hide cookie notices in the browser", "Uses the EasyList Cookie list. A few sites may need the notice to work.")
                     Divider()
                     SettingToggle(title: "Keep Firefox on system DNS", detail: "Asks Firefox not to switch to its own encrypted DNS, which bypasses NetGuard.",
                                   isOn: settings.blockFirefoxDoH) { isOn in model.update { $0.blockFirefoxDoH = isOn } }
@@ -75,6 +75,19 @@ struct SettingsView: View {
                     }
                     Card {
                         VStack(spacing: 0) {
+                            SettingToggle(title: "Chrome page filtering", detail: chromeDetail, isOn: settings.chromeEnabled) { isOn in
+                                model.update { $0.chromeEnabled = isOn }
+                            }
+                            HStack {
+                                Button(settings.chromeInUse ? "Show Setup…" : "Set Up Chrome…") { model.setUpChrome() }
+                                if settings.chromeInUse { Button("Remove") { model.removeChrome() } }
+                                Spacer()
+                            }
+                            .padding(.bottom, 9)
+                        }
+                    }
+                    Card {
+                        VStack(spacing: 0) {
                             SettingToggle(title: "Safari page filtering", detail: safariDetail, isOn: settings.safariEnabled) { isOn in
                                 model.update(compiles: true) { $0.safariEnabled = isOn }
                             }
@@ -111,9 +124,62 @@ struct SettingsView: View {
         .onAppear { startsAtLogin = model.startsAtLogin }
     }
 
+    private var chromeDetail: String {
+        guard model.settings.chromeInUse else { return "A small extension hides ads inside pages. It uses the lists and rules from here." }
+        return "\(model.chromeTitle). \((model.report?.chromeRules ?? 0).formatted()) rules."
+    }
+
     private var safariDetail: String {
         if let error = model.safariError { return "Safari could not load the rules: \(error)" }
         if !model.safariEnabled { return "Turn on NetGuard in Safari’s extension settings to block page requests and hide elements." }
         return "Active with \((model.report?.safariRules ?? 0).formatted()) rules."
+    }
+}
+
+/// Explains the steps that only the user can do, because Chrome does not let other apps install extensions.
+struct ChromeSetupView: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            SectionTitle("Set Up Chrome")
+            step(1, "Open this address in Chrome", "chrome://extensions") {
+                Button("Copy Address") {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString("chrome://extensions", forType: .string)
+                }
+            }
+            step(2, "Turn on Developer mode", "The switch is at the top right of that page.") {}
+            step(3, "Drag the folder onto the page", "“NetGuard for Chrome”. Chrome loads it from there, so leave it in place.") {
+                Button("Show Folder") { NSWorkspace.shared.activateFileViewerSelecting([ChromeInstaller.folder(model.store)]) }
+            }
+            Divider()
+            HStack(spacing: 8) {
+                if let browser = model.chromeConnections.first?.browser {
+                    Image(systemName: "checkmark.circle").foregroundStyle(Theme.green)
+                    Text("\(browser) is connected")
+                } else {
+                    ProgressView().controlSize(.small)
+                    Text("Waiting for the extension").foregroundStyle(Theme.secondary)
+                }
+                Spacer()
+                Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(20)
+        .frame(width: 500)
+    }
+
+    private func step<Control: View>(_ number: Int, _ title: String, _ detail: String, @ViewBuilder _ control: () -> Control) -> some View {
+        HStack(spacing: 12) {
+            Text("\(number)").fontWeight(.bold).frame(width: 26, height: 26).background(Theme.raised, in: .circle)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).fontWeight(.medium)
+                Text(detail).font(.callout).foregroundStyle(Theme.secondary).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer()
+            control()
+        }
     }
 }

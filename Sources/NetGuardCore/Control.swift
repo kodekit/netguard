@@ -8,20 +8,24 @@ import Glibc
 /// Messages between the app and the DNS service: one JSON object per line in each direction, one exchange per connection.
 public struct ControlRequest: Codable {
     public enum Command: String, Codable {
-        case status, statistics, log, pause, resume, reload, clearLog, resetStatistics, explain
+        case status, statistics, log, pause, resume, reload, clearLog, resetStatistics, explain, record
     }
     public var command: Command
     public var seconds: Int?
     public var after: UInt64?
     public var limit: Int?
     public var domain: String?
+    /// Requests that a browser blocked.
+    public var blocked: [BrowserBlock]?
 
-    public init(_ command: Command, seconds: Int? = nil, after: UInt64? = nil, limit: Int? = nil, domain: String? = nil) {
+    public init(_ command: Command, seconds: Int? = nil, after: UInt64? = nil, limit: Int? = nil, domain: String? = nil,
+                blocked: [BrowserBlock]? = nil) {
         self.command = command
         self.seconds = seconds
         self.after = after
         self.limit = limit
         self.domain = domain
+        self.blocked = blocked
     }
 }
 
@@ -48,7 +52,7 @@ public struct ControlResponse: Codable {
 }
 
 public enum NetGuardInfo {
-    public static let version = "0.1.0"
+    public static let version = "0.2.0"
     public static let bundleID = "io.github.kodekit.netguard"
     public static let safariExtensionID = "io.github.kodekit.netguard.safari"
     /// The service answers this name itself. When macOS resolves it, system DNS really goes through NetGuard.

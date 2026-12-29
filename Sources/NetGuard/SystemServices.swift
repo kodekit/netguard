@@ -131,3 +131,36 @@ enum SafariBridge {
         SFSafariApplication.showPreferencesForExtension(withIdentifier: NetGuardInfo.safariExtensionID) { @Sendable _ in }
     }
 }
+
+/// Puts the Chrome extension where Chrome can load it, and lets Chrome start the helper for it.
+/// Extensions outside the Chrome Web Store have to be loaded from a folder that stays in place.
+enum ChromeInstaller {
+    static func folder(_ store: DataStore) -> URL { store.root.appendingPathComponent("NetGuard for Chrome", isDirectory: true) }
+
+    static func isInstalled(_ store: DataStore) -> Bool { FileManager.default.fileExists(atPath: folder(store).path) }
+
+    static func install(_ store: DataStore) throws {
+        // macOS runs a downloaded app from a temporary copy until the user moves it, and that path changes with every start.
+        guard !Bundle.main.bundlePath.contains("/AppTranslocation/") else {
+            throw ServiceInstaller.Failure.failed("Move NetGuard to the Applications folder first, then open it again.")
+        }
+        guard let source = Bundle.main.url(forResource: "Extension", withExtension: nil),
+              let helper = Bundle.main.url(forAuxiliaryExecutable: "netguardd") else {
+            throw ServiceInstaller.Failure.failed("NetGuard is damaged. Install it again.")
+        }
+        // Files are replaced one by one, because Chrome keeps using the folder.
+        let files = FileManager.default
+        try files.createDirectory(at: folder(store), withIntermediateDirectories: true)
+        for file in try files.contentsOfDirectory(at: source, includingPropertiesForKeys: nil) {
+            let target = folder(store).appendingPathComponent(file.lastPathComponent)
+            let data = try Data(contentsOf: file)
+            if (try? Data(contentsOf: target)) != data { try data.write(to: target, options: .atomic) }
+        }
+        try ChromeConnection.register(helper)
+    }
+
+    static func uninstall(_ store: DataStore) {
+        ChromeConnection.unregister()
+        try? FileManager.default.removeItem(at: folder(store))
+    }
+}

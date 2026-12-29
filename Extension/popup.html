@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <title>NetGuard</title>
+    <link rel="stylesheet" href="popup.css">
+    <script type="module" src="popup.js"></script>
+  </head>
+  <body>
+    <header>
+      <strong>NetGuard</strong>
+      <span id="status" role="status">Connecting…</span>
+    </header>
+
+    <section id="site" hidden>
+      <div>
+        <h1 id="host"></h1>
+        <p id="detail"></p>
+      </div>
+      <label class="switch">
+        <input type="checkbox" id="filtering" role="switch" aria-label="Filter this site">
+        <span></span>
+      </label>
+    </section>
+
+    <p id="message" hidden></p>
+
+    <section id="domains" hidden>
+      <h2>Domains on this page</h2>
+      <ul id="list"></ul>
+    </section>
+
+    <footer>
+      <button id="hide" hidden>Hide an element</button>
+      <button id="open">Open NetGuard</button>
+    </footer>
+  </body>
+</html>
