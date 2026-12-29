@@ -88,6 +88,7 @@ struct DNSView: View {
                     Label(testResult.action.rawValue.capitalized, systemImage: testResult.action.symbol).foregroundStyle(testResult.action.color)
                     Text([testResult.rule, testResult.source].compactMap { $0 }.joined(separator: "  •  ")).foregroundStyle(Theme.secondary).lineLimit(1)
                 }
+                Spacer(minLength: 0)
             }
         }
     }

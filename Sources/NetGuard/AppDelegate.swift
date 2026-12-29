@@ -94,6 +94,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         let popover = NSPopover()
         popover.behavior = .transient
         popover.animates = false
+        popover.appearance = NSApp.appearance                 // otherwise it follows the menu bar
         popover.delegate = self
         popover.contentViewController = NSHostingController(rootView: PanelView().environment(model))
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)

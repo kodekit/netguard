@@ -97,8 +97,8 @@ private struct Sidebar: View {
             HStack(spacing: 10) {
                 Circle().fill(model.stateColor).frame(width: 10, height: 10)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(model.state == .protected ? "Protection is on" : model.stateTitle).fontWeight(.semibold).lineLimit(1)
-                    Text(model.state == .protected ? "System DNS active" : model.isInstalled ? "See Dashboard" : "Not set up")
+                    Text(model.shortTitle).fontWeight(.semibold).lineLimit(1)
+                    Text(model.state == .protected ? "System DNS active" : "See Dashboard")
                         .font(.caption).foregroundStyle(Theme.secondary)
                 }
                 Spacer(minLength: 0)
@@ -127,6 +127,17 @@ extension AppModel {
         case .protected: return Theme.green
         case .attention, .paused: return Theme.orange
         case .off, .notSetUp: return Theme.pink
+        }
+    }
+
+    /// Fits the sidebar and the menu bar panel.
+    var shortTitle: String {
+        switch state {
+        case .protected: return "Protection is on"
+        case .paused: return "Paused"
+        case .attention: return "Attention"
+        case .off: return "Protection is off"
+        case .notSetUp: return "Not set up"
         }
     }
 

@@ -58,6 +58,16 @@ echo "--- Crash recovery"
 sudo pkill -9 -f "netguardd serve"
 check "lookups survive a crash" '[ -n "$(lookup www.wikipedia.org)" ] && [ "$(lookup check.netguard.internal)" = 127.0.0.2 ]'
 
+# Makes one list due. The service must update it by itself, checked further down.
+sudo launchctl bootout system/io.github.kodekit.netguard.dns
+python3 - <<'PY'
+import json, os
+path = os.path.expanduser("~/Library/Application Support/NetGuard/lists.json")
+states = json.load(open(path)); states["urlhaus"]["lastChecked"] = 1; json.dump(states, open(path, "w"))
+PY
+sleep 2; sudo launchctl bootstrap system /Library/LaunchDaemons/io.github.kodekit.netguard.dns.plist
+check "service restarts" '"$HELPER" probe'
+
 echo "--- Traffic for the log"
 for name in ad.doubleclick.net pagead2.googlesyndication.com www.google-analytics.com static.ads-twitter.com \
     connect.facebook.net bat.bing.com cdn.taboola.com widgets.outbrain.com securepubads.g.doubleclick.net sb.scorecardresearch.com \
@@ -82,7 +92,10 @@ python3 /tmp/edit.py
 check "user allow rule wins" '[ -n "$(dig +short @127.0.0.1 bat.bing.com)" ]'
 
 echo "--- Screens"
-for page in dashboard filters rules allowlist log dns privacy settings; do shot "$page" -page "$page"; done
+for page in dashboard filters rules allowlist log dns privacy settings; do
+    if [ "$page" = log ]; then for name in ad.doubleclick.net bat.bing.com www.wikipedia.org api.mixpanel.com ads.pubmatic.com static.hotjar.com swift.org; do dig +short @127.0.0.1 "$name" >/dev/null; done; fi
+    shot "$page" -page "$page"
+done
 shot panel -showPanel YES
 KEEP=1 shot dashboard-last -page dashboard
 rm -f "$OUT/dashboard-last.png"
@@ -95,6 +108,9 @@ sleep 5; echo "DNS service idle: $(ps -o rss=,%cpu=,time= -p "$DAEMON")"
 pkill -x NetGuard
 
 check "the app did not crash" '! ls "$HOME/Library/Logs/DiagnosticReports" 2>/dev/null | grep -i netguard'
+
+check "service updated the list by itself" 'python3 -c "import json,os,sys; sys.exit(json.load(open(os.path.expanduser(\"~/Library/Application Support/NetGuard/lists.json\")))[\"urlhaus\"][\"lastChecked\"] < 1e9)"'
+check "files still belong to the user" '[ -z "$(find "$DATA" ! -user "$USER")" ]'
 
 echo "--- Safari extension"
 pluginkit -m -v -i io.github.kodekit.netguard.safari

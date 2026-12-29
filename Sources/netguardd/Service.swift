@@ -129,10 +129,10 @@ final class Service {
 
     // MARK: Background work
 
-    /// Every 15 minutes: save counters and check whether a list is due. The wide leeway lets macOS group wakeups.
+    /// Every 15 minutes: save counters and check whether a list is due. The leeway lets macOS group wakeups.
     private func startHousekeeping() {
         let timer = DispatchSource.makeTimerSource(queue: queue)
-        timer.schedule(deadline: .now() + 30, repeating: 900, leeway: .seconds(120))
+        timer.schedule(deadline: .now() + 30, repeating: 900, leeway: .seconds(30))
         timer.setEventHandler { [unowned self] in
             if statisticsChanged { saveStatistics() }
             updateListsIfDue()

@@ -37,7 +37,7 @@ struct AllowlistView: View {
                 TableColumn("Domain") { Text(($0.includeSubdomains ? "*." : "") + $0.domain).font(.body.monospaced()) }
                 TableColumn("Applies to") { Text($0.scope.title) }.width(120)
                 TableColumn("Overrides") { Text(overridden[$0.id] ?? "Nothing at the moment").foregroundStyle(Theme.secondary).lineLimit(1) }
-                TableColumn("Until") { Text($0.expires?.formatted(date: .abbreviated, time: .shortened) ?? "Always").foregroundStyle(Theme.secondary) }.width(140)
+                TableColumn("Until") { Text($0.expires?.formatted(date: .abbreviated, time: .shortened) ?? "Always").foregroundStyle(Theme.secondary) }.width(175)
             }
             .contextMenu(forSelectionType: UUID.self) { ids in Button("Remove", role: .destructive) { remove(ids) } }
             .onDeleteCommand { remove(selection) }

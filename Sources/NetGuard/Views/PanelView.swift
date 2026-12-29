@@ -34,7 +34,7 @@ struct PanelView: View {
             Button(action: power) {
                 VStack(spacing: 8) {
                     Image(systemName: "power").font(.system(size: 34, weight: .medium)).foregroundStyle(Theme.accent)
-                    Text(title).font(.system(size: 14, weight: .semibold))
+                    Text(model.shortTitle).font(.system(size: 14, weight: .semibold))
                     Circle().fill(model.stateColor).frame(width: 9, height: 9)
                 }
                 .frame(width: 148, height: 148)
@@ -68,16 +68,6 @@ struct PanelView: View {
         .frame(width: 330)
         .background(Theme.background)
         .tint(Theme.accent)
-    }
-
-    private var title: String {
-        switch model.state {
-        case .protected: return "Protection On"
-        case .paused: return "Paused"
-        case .attention: return "Attention"
-        case .off: return "Protection Off"
-        case .notSetUp: return "Set Up"
-        }
     }
 
     private func power() {

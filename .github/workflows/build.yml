@@ -14,32 +14,34 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  mac:
+  engine:
+    name: Engine, DNS service and WebKit
     runs-on: macos-26-intel
-    timeout-minutes: 45
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-
-      - name: Show system
-        run: sw_vers && uname -m && swift --version
-
       - name: Build app
-        run: scripts/build-app.sh
-
+        run: sw_vers && uname -m && scripts/build-app.sh
       - name: Unit tests
         run: swift test
-
       - name: DNS service test
         run: python3 Tests/Integration/dns_service_test.py dist/NetGuard.app/Contents/MacOS/netguardd
-
-      - name: Install, block, uninstall, screenshots
-        run: scripts/system-test.sh results
-
       - name: WebKit rules test
-        if: success() || failure()
         run: |
           swiftc Tests/Integration/webkit_test.swift -o /tmp/webkit-test
-          /tmp/webkit-test dist/NetGuard.app/Contents/MacOS/netguardd "$HOME/Library/Application Support/NetGuard/safari.json"
+          dist/NetGuard.app/Contents/MacOS/netguardd update --data /tmp/lists
+          /tmp/webkit-test dist/NetGuard.app/Contents/MacOS/netguardd /tmp/lists/safari.json
+
+  system:
+    name: Install, block, uninstall, screenshots
+    runs-on: macos-26-intel
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build app
+        run: scripts/build-app.sh
+      - name: System test
+        run: scripts/system-test.sh results
 
       # Lets a reviewer without access to artifacts decode the pictures from the log. Test branches only.
       - name: Print screenshots

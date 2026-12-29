@@ -44,7 +44,7 @@ struct RulesView: View {
                 TableColumn("Rule") { Text($0.text).font(.body.monospaced()).lineLimit(1).help($0.text) }
                 TableColumn("Type") { Text($0.kind) }.width(90)
                 TableColumn("Works in") { Text($0.scope).foregroundStyle(Theme.secondary) }.width(110)
-                TableColumn("Changed") { Text($0.modified.formatted(date: .abbreviated, time: .shortened)).foregroundStyle(Theme.secondary) }.width(140)
+                TableColumn("Changed") { Text($0.modified.formatted(date: .abbreviated, time: .shortened)).foregroundStyle(Theme.secondary) }.width(175)
             }
             .contextMenu(forSelectionType: UUID.self) { ids in
                 if ids.count == 1, let rule = model.settings.userRules.first(where: { ids.contains($0.id) }) {
