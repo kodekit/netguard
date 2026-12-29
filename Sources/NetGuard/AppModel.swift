@@ -71,6 +71,7 @@ final class AppModel {
     /// Kept for the life of the app; the DNS service and the browser helpers stop filtering when it is gone.
     @ObservationIgnored private var presence: AppPresence?
     private var isStarting = false
+    @ObservationIgnored private var recovery: Task<Void, Never>?
     @ObservationIgnored var onStateChange: () -> Void = {}
     @ObservationIgnored var openMainWindow: () -> Void = {}
     @ObservationIgnored private var visible: Set<Surface> = []
@@ -114,6 +115,10 @@ final class AppModel {
             return isBrowserActive ? .attention("DNS protection is off. Only the browser is filtered.") : .off
         }
         guard status.rules > 0 else { return .attention(downloadProblem ?? "No filter rules are loaded. Update the filters.") }
+        if !status.connected, let error = status.upstreamError {
+            return .attention("NetGuard cannot reach your DNS servers, so nothing is blocked and the Mac uses them directly. "
+                + "If NetWatch or another firewall is running, allow “netguardd” there. (\(error))")
+        }
         guard systemUsesNetGuard else { return .attention("macOS is not sending DNS queries to NetGuard. A VPN or a new network can cause this.") }
         guard status.upstreamHealthy else { return .attention("The DNS resolver is not answering: \(status.upstreamError ?? "").") }
         return .protected
@@ -403,12 +408,26 @@ final class AppModel {
             for _ in 0..<40 {
                 ServiceStarter.wake()
                 if await SystemDNS.usesNetGuard() { break }
+                await refresh()
+                if let status, !status.connected, status.upstreamError != nil { break }
                 try? await Task.sleep(for: .milliseconds(250))
             }
             isStarting = false
         }
         await refresh(checkSystem: true)
         onStateChange()
+        followRecovery()
+    }
+
+    /// The service connects by itself once nothing blocks it. The menu bar item must show that also while no window is open.
+    private func followRecovery() {
+        recovery?.cancel()
+        recovery = Task {
+            while !Task.isCancelled, case .attention = state {
+                try? await Task.sleep(for: .seconds(5))
+                await refresh(checkSystem: true)
+            }
+        }
     }
 
     func setUp() {

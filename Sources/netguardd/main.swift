@@ -80,12 +80,10 @@ case "status":
     }
 
 case "probe":
-    // The install script calls this before it changes any network setting.
-    // With --resolve it also proves that a real name gets an answer from the upstream resolver.
+    // The install script calls this. With --resolve it also proves that a real name gets an answer from the user's DNS servers.
     let port = option("--port").flatMap(UInt16.init) ?? 53
     guard let name = option("--resolve") else { exit(Probe.isRunning(port: port) ? 0 : 1) }
     if Probe.resolves(name, port: port) { exit(0) }
-    // The script shows this to the user.
     print((try? ControlClient.send(ControlRequest(.status), to: store))?.status?.upstreamError ?? "no answer")
     exit(1)
 

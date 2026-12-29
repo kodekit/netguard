@@ -21,7 +21,7 @@ public final class FilterUpdater: NSObject, URLSessionTaskDelegate, @unchecked S
             case .notAList: return "The download is not a filter list."
             case .blockedByDNS(let host): return "Your DNS server blocks \(host). Allow it there, or choose another resolver on the DNS page."
             case .blockedOnMac(let host):
-                return "The connection to \(host) was refused. A firewall, VPN or filter app may block it. Allow “netguardd” there."
+                return "The connection to \(host) was refused. A firewall such as NetWatch may block it. Allow “netguardd” there."
             case .shrank(let old, let new): return "The new version has \(new) lines instead of \(old). The old one was kept."
             }
         }

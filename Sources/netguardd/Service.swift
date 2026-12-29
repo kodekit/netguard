@@ -44,17 +44,25 @@ final class Service {
                 query: { [unowned self] in handle($0, $1) },
                 answer: { [unowned self] in inspect($0, $1, query: $2) },
                 servers: { [unowned self] in resolvers.servers },
-                upstreamHealth: { [unowned self] in upstreamError = $0 }))
-            resolvers.onChange = { [unowned self] in server.forgetHealth() }
+                upstreamHealth: { [unowned self] error in
+                    upstreamError = error
+                    if error != nil { session?.upstreamFailed() }
+                }))
+            resolvers.onChange = { [unowned self] in
+                server.forgetHealth()
+                session?.checkNow()
+            }
             // Creates its socket file before the first query, because `Privileges.asRoot` changes the whole process.
             control = ControlServer(path: store.controlSocketURL.path, queue: queue) { [unowned self] in respond(to: $0) }
             control.start()
             server.start(udp: udp, tcp: tcp)
             startHousekeeping()
             guard followsApp else { return }
-            let session = AppSession(store: store, queue: queue, changed: { SystemCache.flush() }, ended: { [unowned self] in stop() })
-            self.session = session
-            session.update()
+            let follower = AppSession(store: store, queue: queue, handlers: .init(
+                checkUpstream: { [unowned self] in server.checkUpstream($0) },
+                ended: { [unowned self] in stop() }))
+            session = follower
+            follower.start()
         }
         saveOnTermination()
     }
@@ -148,6 +156,7 @@ final class Service {
         status.upstreams = resolvers.servers
         status.upstreamOrigin = resolvers.origin
         status.upstreamError = upstreamError
+        status.connected = session?.isConnected ?? false
         response.status = status
         return response
     }
