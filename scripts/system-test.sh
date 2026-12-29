@@ -22,13 +22,11 @@ quit_app() { for _ in $(seq 1 40); do pkill -x NetGuard || return 0; sleep 0.5; 
 ditto dist/NetGuard.app "$APP"
 
 echo "--- Blocked connections"
-# A firewall that refuses NetGuard: its lookups run as root, its downloads as the user. macOS itself still gets answers.
-printf 'block return out quick proto udp to any port 53 user root\nblock return out quick proto tcp to any port 443 user %s flags S/SA\n' "$USER" | sudo pfctl -q -ef - 2>/dev/null
-"$HELPER" update --force --data /tmp/refused
+# A firewall that refuses NetGuard's lookups, which run as root. macOS itself still gets answers, and loopback stays open.
+printf 'set skip on lo0\nblock return out quick proto udp to any port 53 user root\n' | sudo pfctl -q -ef - 2>/dev/null
 MESSAGE=$(sudo "$APP/Contents/Resources/service.sh" install "$USER" "$DATA" "$HELPER" 2>&1); RESULT=$?
 sudo pfctl -q -d; sudo pfctl -q -f /etc/pf.conf 2>/dev/null
-echo "$MESSAGE"; cat /tmp/refused/lists.json; echo
-check "a refused download names the likely cause" 'grep -q "firewall" /tmp/refused/lists.json'
+echo "$MESSAGE"
 check "a refused resolver stops the setup with a reason" '[ "$RESULT" != 0 ] && grep -q "cannot reach your DNS servers" <<<"$MESSAGE"'
 check "a failed setup leaves nothing behind" '[ ! -e "/Library/Application Support/NetGuard" ] && ! pgrep -f "netguardd serve" && [ -n "$(lookup www.apple.com)" ]'
 rm -rf "$DATA"
@@ -111,9 +109,9 @@ path = os.path.expanduser("~/Library/Application Support/NetGuard/settings.json"
 s = json.load(open(path)) if os.path.exists(path) else {}
 now = time.time()
 s["userRules"] = [{"id": str(uuid.uuid4()).upper(), "text": t, "enabled": e, "modified": now} for t, e in
-                  [("||telemetry.example.com^", True), ("@@||bat.bing.com^", True), ("news.example.org##.sponsored", True), ("||old-tracker.example.net^", False)]]
-s["allowlist"] = [{"id": str(uuid.uuid4()).upper(), "domain": "connect.facebook.net", "includeSubdomains": True, "scope": "dns"},
-                  {"id": str(uuid.uuid4()).upper(), "domain": "example.org", "includeSubdomains": True, "scope": "site", "expires": now + 86400}]
+                  [("|telemetry.example.com^", True), ("@@|bat.bing.com^", True), ("news.example.org##.sponsored", True), ("|old-tracker.example.net^", False)]]
+s["allowlist"] = [{"id": str(uuid.uuid4()).upper(), "domain": "connect.facebook.net", "includeSubdomains": False, "scope": "dns"},
+                  {"id": str(uuid.uuid4()).upper(), "domain": "example.org", "includeSubdomains": False, "scope": "site", "expires": now + 86400}]
 json.dump(s, open(path, "w"))
 PY
 python3 /tmp/edit.py
@@ -150,7 +148,17 @@ for page in dashboard filters rules allowlist log dns privacy settings; do
     if [ "$page" = log ]; then for name in ad.doubleclick.net bat.bing.com www.wikipedia.org api.mixpanel.com ads.pubmatic.com static.hotjar.com swift.org; do dig +short @127.0.0.1 "$name" >/dev/null; done; fi
     shot "$page" -page "$page"
 done
-shot panel -showPanel YES
+KEEP=1 shot panel -showPanel YES
+echo "--- Position of the menu bar panel"
+swiftc -O scripts/panel-position.swift -o /tmp/panel-position
+check "the panel is below the menu bar" '/tmp/panel-position | tee /tmp/panel-1'
+# The panel explains a problem while it is open and gets taller. Its top must not move.
+"$HELPER" status >/dev/null; sudo launchctl bootout system/io.github.kodekit.netguard.dns; sleep 5
+check "a taller panel stays below the menu bar" '/tmp/panel-position | tee /tmp/panel-2'
+check "it grows downward" '[ "$(cut -d" " -f1 /tmp/panel-1)" = "$(cut -d" " -f1 /tmp/panel-2)" ] && [ "$(cut -d" " -f2 /tmp/panel-2)" -gt "$(cut -d" " -f2 /tmp/panel-1)" ]'
+screencapture -x "$OUT/panel-on-screen.png"
+quit_app
+sudo launchctl bootstrap system /Library/LaunchDaemons/io.github.kodekit.netguard.dns.plist
 KEEP=1 shot dashboard-last -page dashboard
 rm -f "$OUT/dashboard-last.png"
 echo "app with window:  $(ps -o rss=,%cpu= -p "$LAST_PID")"

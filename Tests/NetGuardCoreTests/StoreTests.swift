@@ -1,3 +1,6 @@
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 import XCTest
 @testable import NetGuardCore
 
@@ -103,5 +106,12 @@ final class StoreTests: XCTestCase {
         XCTAssertEqual(settings.userRules.map(\.text), ["@@|ads.example^", "||other.example^"])
         settings.choose(.reset, for: "ads.example")
         XCTAssertEqual(settings.userRules.map(\.text), ["||other.example^"])
+    }
+
+    func testARefusedDownloadNamesTheLikelyCause() {
+        let refused = URLError(.cannotConnectToHost)
+        XCTAssertEqual(FilterUpdater.explain(refused, host: "192.0.2.1") as? FilterUpdater.Failure, .blockedOnMac("192.0.2.1"))
+        XCTAssertEqual(FilterUpdater.explain(refused, host: "0.0.0.0") as? FilterUpdater.Failure, .blockedByDNS("0.0.0.0"))
+        XCTAssertEqual((FilterUpdater.explain(URLError(.timedOut), host: "192.0.2.1") as? URLError)?.code, .timedOut)
     }
 }

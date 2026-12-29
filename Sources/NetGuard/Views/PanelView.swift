@@ -66,8 +66,9 @@ struct PanelView: View {
         }
         .padding(18)
         .frame(width: 330)
-        .background(Theme.background)
-        .tint(Theme.accent)
+        .background(Theme.background, in: .rect(cornerRadius: 20))
+        .overlay { RoundedRectangle(cornerRadius: 20).strokeBorder(Color(white: 1, opacity: 0.16)) }
+        .foregroundStyle(.white)
     }
 
     private func power() {
