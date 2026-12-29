@@ -43,6 +43,7 @@ final class Service {
                 answer: { [unowned self] in inspect($0, $1, query: $2) },
                 servers: { [unowned self] in resolvers.servers },
                 upstreamHealth: { [unowned self] in upstreamError = $0 }))
+            resolvers.onChange = { [unowned self] in server.forgetHealth() }
             // Creates its socket file before the first query, because `Privileges.asRoot` changes the whole process.
             control = ControlServer(path: store.controlSocketURL.path, queue: queue) { [unowned self] in respond(to: $0) }
             control.start()
@@ -102,7 +103,10 @@ final class Service {
     // MARK: State
 
     private func reload() {
+        let before = settings
         settings = store.loadSettings()
+        // Without this, macOS keeps an earlier answer and a new rule seems not to work.
+        if server != nil, before != settings { SystemCache.flush() }
         let ruleSet = try? DNSRuleSet(contentsOf: store.dnsRulesURL)
         ruleCount = ruleSet?.ruleCount ?? 0
         policy = Policy(settings: settings, ruleSet: ruleSet)

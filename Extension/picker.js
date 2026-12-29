@@ -9,12 +9,12 @@
   const root = holder.attachShadow({ mode: "closed" });
   root.innerHTML = `
     <style>
-      #box { position: fixed; z-index: 2147483646; pointer-events: none; border: 2px solid #8b5cf6; background: #8b5cf644; border-radius: 3px; }
+      #box { position: fixed; z-index: 2147483646; pointer-events: none; border: 2px solid #0a84ff; background: #0a84ff44; border-radius: 3px; }
       #bar { position: fixed; z-index: 2147483647; left: 50%; bottom: 20px; transform: translateX(-50%); display: flex; gap: 8px; align-items: center;
-             max-width: 92vw; padding: 10px 12px; border: 1px solid #2d2f49; border-radius: 10px; background: #0b0c17; color: #f2f4f8; font: 13px/1.4 system-ui, sans-serif; }
+             max-width: 92vw; padding: 10px 12px; border: 1px solid #38383a; border-radius: 10px; background: #000000; color: #f2f4f8; font: 13px/1.4 system-ui, sans-serif; }
       #text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 46vw; }
-      button { flex: none; padding: 6px 10px; border: 1px solid #2d2f49; border-radius: 7px; background: #1c1e31; color: inherit; font: inherit; cursor: pointer; }
-      #save { background: #8b5cf6; }
+      button { flex: none; padding: 6px 10px; border: 1px solid #38383a; border-radius: 7px; background: #2a2a2c; color: inherit; font: inherit; cursor: pointer; }
+      #save { background: #0a84ff; }
       [hidden] { display: none !important; }
     </style>
     <div id="box" hidden></div>

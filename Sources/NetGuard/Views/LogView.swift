@@ -45,7 +45,7 @@ struct LogView: View {
             .overlay {
                 if rows.isEmpty {
                     ContentUnavailableView("No entries", systemImage: "list.bullet.rectangle", description: Text(
-                        model.settings.logEnabled ? "DNS queries and requests blocked in Chrome appear here as they happen." : "Logging is turned off in Settings."))
+                        model.settings.logEnabled ? "DNS queries and requests blocked in the browser appear here as they happen." : "Logging is turned off in Settings."))
                 }
             }
             if let entry = model.log.first(where: { $0.id == selection }) { LogDetail(entry: entry) }
@@ -81,24 +81,24 @@ private struct LogDetail: View {
                 Spacer()
                 VStack(alignment: .trailing, spacing: 6) {
                     if entry.decision.action == .blocked {
-                        Button("Allow This Domain") { allow(nil) }
+                        Button("Allow This Domain") { model.choose(.allow, for: entry.domain) }
                         Button("Allow for 1 Hour") { allow(3600) }
                     } else {
-                        Button("Block This Domain") { model.addRule("||\(entry.domain)^") }
+                        Button("Block This Domain") { model.choose(.block, for: entry.domain) }
                     }
                     if entry.decision.source == "My Rules" { Button("Show Rule") { model.page = .rules } }
                     else if entry.decision.source == "Allowlist" { Button("Show Entry") { model.page = .allowlist } }
                     else if entry.decision.source != nil { Button("Show List") { model.page = .filters } }
-                    Text("Applies to all apps and subdomains").font(.caption).foregroundStyle(Theme.secondary)
+                    Text("Exactly this name, in all apps").font(.caption).foregroundStyle(Theme.secondary)
                 }
             }
         }
         .fixedSize(horizontal: false, vertical: true)
     }
 
-    private func allow(_ seconds: Double?) {
+    private func allow(_ seconds: Double) {
         // For an alias, the tracker name behind it decides, but the user means the name they saw.
-        model.allow(AllowlistEntry(domain: entry.domain, scope: .dns, expires: seconds.map { Date(timeIntervalSinceNow: $0) }))
+        model.allow(AllowlistEntry(domain: entry.domain, scope: .dns, expires: Date(timeIntervalSinceNow: seconds)))
     }
 
     private func row(_ title: String, _ value: String) -> some View {
@@ -110,6 +110,6 @@ private struct LogDetail: View {
 }
 
 extension Decision.Action {
-    var color: Color { self == .blocked ? Theme.pink : self == .allowed ? Theme.green : Theme.secondary }
+    var color: Color { self == .blocked ? Theme.red : self == .allowed ? Theme.green : Theme.secondary }
     var symbol: String { self == .blocked ? "nosign" : self == .allowed ? "checkmark" : "arrow.right" }
 }

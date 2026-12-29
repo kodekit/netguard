@@ -10,7 +10,7 @@ struct AllowlistView: View {
 
     @Environment(AppModel.self) private var model
     @State private var domain = ""
-    @State private var includeSubdomains = true
+    @State private var includeSubdomains = false
     @State private var scope = AllowlistEntry.Scope.both
     @State private var lifetime = Lifetime.always
     @State private var selection: Set<UUID> = []
@@ -69,7 +69,7 @@ struct AllowlistView: View {
         var result: [UUID: String] = [:]
         for entry in model.settings.allowlist where entry.scope != .site {
             Array(entry.domain.utf8).withUnsafeBufferPointer { name in
-                if let match = ruleSet.match(name), match.flags.contains(.blockTree) {
+                if let match = ruleSet.match(name), !match.flags.isDisjoint(with: [.blockTree, .blockExact]) {
                     result[entry.id] = "\(match.rule)  (\(match.source?.name ?? "list"))"
                 }
             }

@@ -20,6 +20,23 @@ dns_settings() { networksetup -listallnetworkservices | tail -n +2 | sed 's/^\*/
 quit_app() { for _ in $(seq 1 40); do pkill -x NetGuard || return 0; sleep 0.5; done; echo "FAIL  the app does not quit"; FAILED=$((FAILED + 1)); pkill -9 -x NetGuard; }
 
 ditto dist/NetGuard.app "$APP"
+
+echo "--- Blocked connections"
+# A firewall that refuses NetGuard: its lookups run as root, its downloads as the user. macOS itself still gets answers.
+printf 'block return out quick proto udp to any port 53 user root\nblock return out quick proto tcp to any port 443 user %s flags S/SA\n' "$USER" | sudo pfctl -q -ef - 2>/dev/null
+"$HELPER" update --force --data /tmp/refused
+MESSAGE=$(sudo "$APP/Contents/Resources/service.sh" install "$USER" "$DATA" "$HELPER" 2>&1); RESULT=$?
+sudo pfctl -q -d; sudo pfctl -q -f /etc/pf.conf 2>/dev/null
+echo "$MESSAGE"; cat /tmp/refused/lists.json; echo
+check "a refused download names the likely cause" 'grep -q "firewall" /tmp/refused/lists.json'
+check "a refused resolver stops the setup with a reason" '[ "$RESULT" != 0 ] && grep -q "cannot reach your DNS servers" <<<"$MESSAGE"'
+check "a failed setup leaves nothing behind" '[ ! -e "/Library/Application Support/NetGuard" ] && ! pgrep -f "netguardd serve" && [ -n "$(lookup www.apple.com)" ]'
+rm -rf "$DATA"
+
+# Servers entered by hand, and the first one never answers. They must stay in use, in this order, and come back at the end.
+NETWORK_DNS=$(scutil --dns | awk '/nameserver\[0\]/ { print $3; exit }')
+SERVERS="192.0.2.1 $NETWORK_DNS 9.9.9.9"
+networksetup -listallnetworkservices | tail -n +2 | sed 's/^\*//' | while IFS= read -r s; do sudo networksetup -setdnsservers "$s" $SERVERS; done
 BEFORE="$(dns_settings)"
 echo "--- DNS before"; echo "$BEFORE"
 
@@ -56,13 +73,13 @@ check "install again, as after an update" 'sudo "$APP/Contents/Resources/service
 dns_settings
 "$HELPER" status
 check "service works with user rights" '[ "$(ps -o user= -p "$(pgrep -f "netguardd serve")" | tr -d " ")" = "$USER" ]'
+check "it forwards to the servers entered by hand, in their order" '"$HELPER" status | grep -q "\"upstreams\":\[\"${SERVERS// /\",\"}\"\]"'
 check "system lookups reach NetGuard" '[ "$(lookup check.netguard.internal)" = 127.0.0.2 ]'
 check "ad domain is blocked" '[ -z "$(lookup doubleclick.net)" ]'
 check "normal domain resolves" '[ -n "$(lookup www.apple.com)" ]'
 check "curl reaches a normal site" 'curl -sS -o /dev/null --max-time 20 https://github.com'
 # Some resolvers, such as the one of the virtual machine, do not offer TCP. dns_service_test.py covers TCP in any case.
-UPSTREAM=$("$HELPER" status | sed -E 's/.*"upstreams":\["([^"]+)".*/\1/')
-[ -z "$(dig +tcp +short +time=3 +tries=1 "@$UPSTREAM" www.apple.com 2>/dev/null | grep -v '^;')" ] || check "TCP lookup works" '[ -n "$(dig +tcp +short @127.0.0.1 www.apple.com)" ]'
+[ -z "$(dig +tcp +short +time=3 +tries=1 "@$NETWORK_DNS" www.apple.com 2>/dev/null | grep -v '^;')" ] || check "TCP lookup works" '[ -n "$(dig +tcp +short @127.0.0.1 www.apple.com)" ]'
 check "files belong to the user" '[ -z "$(find "$DATA" ! -user "$USER")" ]'
 check "curl cannot reach an ad host" '! curl -s -o /dev/null --max-time 10 https://googleads.g.doubleclick.net'
 
@@ -103,28 +120,28 @@ python3 /tmp/edit.py
 "$HELPER" update --compile-only
 check "user allow rule wins" '[ -n "$(dig +short @127.0.0.1 bat.bing.com)" ]'
 
-echo "--- Chrome"
+echo "--- Browser"
 CHROME="$HOME/Library/Application Support/Google/Chrome"
-KEEP=1 shot chrome-setup -page settings -showChromeSetup YES
+KEEP=1 shot browser-setup -page settings -showBrowserSetup YES
 check "the app registers with Chrome" 'grep -q "\"path\" : \"$HELPER\"" "$CHROME/NativeMessagingHosts/io.github.kodekit.netguard.json"'
 check "the app puts the extension in place" '[ -f "$DATA/NetGuard for Chrome/manifest.json" ]'
 quit_app
 # As after a download that the user approved in System Settings.
-xattr -w com.apple.quarantine "01c1;00000000;Safari;00000000-0000-0000-0000-000000000000" "$HELPER"
-BROWSER_LOG="$OUT/chrome.txt"
+xattr -w com.apple.quarantine "01c1;00000000;Chrome;00000000-0000-0000-0000-000000000000" "$HELPER"
+BROWSER_LOG="$OUT/browser.txt"
 HOLD=40 node Tests/Browser/live_test.js "$DATA/NetGuard for Chrome" "$CHROME" "$OUT" >"$BROWSER_LOG" 2>&1 &
 BROWSER=$!
-for _ in $(seq 1 90); do grep -q "YouTube player\|video page" "$BROWSER_LOG" && break; kill -0 "$BROWSER" 2>/dev/null || break; sleep 1; done
+for _ in $(seq 1 120); do grep -q "YouTube player\|video page" "$BROWSER_LOG" && break; kill -0 "$BROWSER" 2>/dev/null || break; sleep 1; done
 sleep 3
 HOST_PROCESS=$(pgrep -f "netguardd chrome-extension")
 echo "Chrome helper:    $(ps -o rss=,%cpu=,time= -p "$HOST_PROCESS")"
 footprint -p "$HOST_PROCESS" 2>/dev/null | grep -m1 -i footprint
-shot dashboard-chrome -page dashboard
-shot settings-chrome -page settings
-shot log-chrome -page log
+shot dashboard-browser -page dashboard
+shot settings-browser -page settings
+shot log-browser -page log
 wait "$BROWSER" || FAILED=$((FAILED + 1))
 cat "$BROWSER_LOG"
-check "the browser rules are compiled" '[ "$(python3 -c "import json,os; print(json.load(open(os.path.expanduser(\"~/Library/Application Support/NetGuard/compile.json\")))[\"chromeRules\"])")" -gt 1000 ]'
+check "the browser rules are compiled" '[ "$(python3 -c "import json,os; print(json.load(open(os.path.expanduser(\"~/Library/Application Support/NetGuard/compile.json\")))[\"browserRules\"])")" -gt 1000 ]'
 check "the helper ends with the browser" '! pgrep -f "netguardd chrome-extension"'
 "$HELPER" status
 
@@ -149,10 +166,6 @@ check "the app did not crash" '! ls "$HOME/Library/Logs/DiagnosticReports" 2>/de
 
 check "service updated the list by itself" 'python3 -c "import json,os,sys; sys.exit(json.load(open(os.path.expanduser(\"~/Library/Application Support/NetGuard/lists.json\")))[\"urlhaus\"][\"lastChecked\"] < 1e9)"'
 check "files still belong to the user" '[ -z "$(find "$DATA" ! -user "$USER")" ]'
-
-echo "--- Safari extension"
-pluginkit -m -v -i io.github.kodekit.netguard.safari
-/usr/bin/log show --last 5m --predicate 'process == "NetGuardSafari" OR eventMessage CONTAINS "netguard.safari"' --style compact 2>/dev/null | tail -15
 
 echo "--- Uninstall"
 check "uninstall succeeds" 'sudo "$APP/Contents/Resources/service.sh" uninstall'

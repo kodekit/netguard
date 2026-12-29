@@ -2,11 +2,16 @@ import Foundation
 #if canImport(FoundationNetworking)
 import FoundationNetworking
 #endif
+#if canImport(Darwin)
+import Darwin
+#else
+import Glibc
+#endif
 
 /// Downloads filter lists over HTTPS. The only network traffic NetGuard creates apart from DNS.
 public final class FilterUpdater: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
     public enum Failure: LocalizedError {
-        case notHTTPS, status(Int), tooLarge, notAList, shrank(from: Int, to: Int)
+        case notHTTPS, status(Int), tooLarge, notAList, shrank(from: Int, to: Int), blockedByDNS(String), blockedOnMac(String)
 
         public var errorDescription: String? {
             switch self {
@@ -14,6 +19,9 @@ public final class FilterUpdater: NSObject, URLSessionTaskDelegate, @unchecked S
             case .status(let code): return "The server answered with status \(code)."
             case .tooLarge: return "The list is larger than 30 MB."
             case .notAList: return "The download is not a filter list."
+            case .blockedByDNS(let host): return "Your DNS server blocks \(host). Allow it there, or choose another resolver on the DNS page."
+            case .blockedOnMac(let host):
+                return "The connection to \(host) was refused. A firewall, VPN or filter app may block it. Allow “netguardd” there."
             case .shrank(let old, let new): return "The new version has \(new) lines instead of \(old). The old one was kept."
             }
         }
@@ -69,7 +77,7 @@ public final class FilterUpdater: NSObject, URLSessionTaskDelegate, @unchecked S
         var state = old
         state.lastChecked = Date()
         do {
-            guard let data = try await fetch(list, &state) else {
+            guard let data = try await fetchFromAnySource(list, &state) else {
                 state.error = nil
                 return (list.id, state, false)
             }
@@ -86,15 +94,47 @@ public final class FilterUpdater: NSObject, URLSessionTaskDelegate, @unchecked S
         }
     }
 
-    /// Returns nil when the server says that the list has not changed.
-    private func fetch(_ list: FilterList, _ state: inout FilterListState) async throws -> Data? {
-        if list.url.isFileURL {
-            let size = try FileManager.default.attributesOfItem(atPath: list.url.path)[.size] as? Int ?? 0
-            guard size <= Self.maximumSize else { throw Failure.tooLarge }
-            return try Data(contentsOf: list.url)
+    /// Tries the publisher first and then its mirrors. The first error is the one to report.
+    private func fetchFromAnySource(_ list: FilterList, _ state: inout FilterListState) async throws -> Data? {
+        do { return try await fetch(list, from: list.url, &state) } catch let first {
+            for mirror in FilterCatalog.mirrors[list.id] ?? [] where list.isBuiltIn {
+                // Versions of one server mean nothing to another.
+                (state.etag, state.lastModified) = (nil, nil)
+                if let data = try? await fetch(list, from: mirror, &state) {
+                    (state.etag, state.lastModified) = (nil, nil)
+                    return data
+                }
+            }
+            throw Self.explain(first, host: list.url.host ?? "the server")
         }
-        guard list.url.scheme?.lowercased() == "https" else { throw Failure.notHTTPS }
-        var request = URLRequest(url: list.url, cachePolicy: .reloadIgnoringLocalCacheData)
+    }
+
+    /// "Could not connect" has two common causes that need different steps from the user.
+    static func explain(_ error: Error, host: String) -> Error {
+        guard (error as? URLError)?.code == .cannotConnectToHost else { return error }
+        return isBlockedByDNS(host) ? Failure.blockedByDNS(host) : Failure.blockedOnMac(host)
+    }
+
+    /// Filtering resolvers answer 0.0.0.0 or a loopback address for names that they block.
+    private static func isBlockedByDNS(_ host: String) -> Bool {
+        var hints = addrinfo()
+        hints.ai_family = AF_INET
+        var list: UnsafeMutablePointer<addrinfo>?
+        guard getaddrinfo(host, nil, &hints, &list) == 0, let first = list?.pointee.ai_addr else { return false }
+        defer { freeaddrinfo(list) }
+        let address = first.withMemoryRebound(to: sockaddr_in.self, capacity: 1) { UInt32(bigEndian: $0.pointee.sin_addr.s_addr) }
+        return address == 0 || address >> 24 == 127
+    }
+
+    /// Returns nil when the server says that the list has not changed.
+    private func fetch(_ list: FilterList, from url: URL, _ state: inout FilterListState) async throws -> Data? {
+        if url.isFileURL {
+            let size = try FileManager.default.attributesOfItem(atPath: url.path)[.size] as? Int ?? 0
+            guard size <= Self.maximumSize else { throw Failure.tooLarge }
+            return try Data(contentsOf: url)
+        }
+        guard url.scheme?.lowercased() == "https" else { throw Failure.notHTTPS }
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
         if FileManager.default.fileExists(atPath: store.listURL(list.id).path) {
             if let etag = state.etag { request.setValue(etag, forHTTPHeaderField: "If-None-Match") }
             if let modified = state.lastModified { request.setValue(modified, forHTTPHeaderField: "If-Modified-Since") }

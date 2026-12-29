@@ -6,11 +6,12 @@ import SystemConfiguration
 
 /// Knows which upstream resolvers to use, and follows network changes.
 final class Resolvers {
+    /// The user's choice in NetGuard, their earlier macOS setting, or what the network offers, in this order.
     private(set) var servers: [String] = []
     private(set) var origin = ""
-    var onChange: (() -> Void)?
+    var onChange: () -> Void = {}
 
-    /// Used only when the network offers no resolver, for example on an IPv6-only link. The app shows when this happens.
+    /// Used only when there is no resolver at all. The app shows when this happens.
     private static let fallback = ["1.1.1.1", "9.9.9.9"]
     private var custom: [String] = []
 
@@ -23,24 +24,25 @@ final class Resolvers {
         refresh()
     }
 
-    func refresh() {
+    private func refresh() {
+        let before = servers
         if !custom.isEmpty {
-            (servers, origin) = (custom, "Custom")
-        } else if let manual = networkServers(manual: true), !manual.isEmpty {
-            (servers, origin) = (manual, "Your earlier network setting")
-        } else if let automatic = networkServers(manual: false), !automatic.isEmpty {
+            (servers, origin) = (custom, "Your choice in NetGuard")
+        } else if case let manual = manualServers(), !manual.isEmpty {
+            (servers, origin) = (manual, "Your macOS setting")
+        } else if case let automatic = automaticServers(), !automatic.isEmpty {
             (servers, origin) = (automatic, "Network")
         } else {
             (servers, origin) = (Self.fallback, "Fallback (Cloudflare, Quad9)")
         }
-        onChange?()
+        if before != servers { onChange() }
     }
 
     #if canImport(SystemConfiguration)
     /// Where the install script stores the resolvers that were set before NetGuard: one "service<TAB>servers" per line.
     private static let previousDNS = "/Library/Application Support/NetGuard/previous-dns.tsv"
 
-    /// Watches for a new primary network or a new DHCP lease. There is no polling.
+    /// Watches for a new primary network and for new resolvers. There is no polling.
     func watch(on queue: DispatchQueue) {
         var context = SCDynamicStoreContext(
             version: 0, info: Unmanaged.passUnretained(self).toOpaque(), retain: nil, release: nil, copyDescription: nil)
@@ -49,7 +51,8 @@ final class Resolvers {
         }, &context)
         guard let dynamicStore else { return }
         SCDynamicStoreSetNotificationKeys(
-            dynamicStore, ["State:/Network/Global/IPv4"] as CFArray, ["State:/Network/Service/.*/DHCP"] as CFArray)
+            dynamicStore, ["State:/Network/Global/IPv4", "State:/Network/Global/IPv6"] as CFArray,
+            ["State:/Network/Service/.*/(DHCP|DNS)"] as CFArray)
         SCDynamicStoreSetDispatchQueue(dynamicStore, queue)
     }
 
@@ -57,28 +60,37 @@ final class Resolvers {
         SCDynamicStoreCopyValue(dynamicStore, key as CFString) as? [String: Any]
     }
 
-    private func networkServers(manual: Bool) -> [String]? {
-        guard let service = value("State:/Network/Global/IPv4")?["PrimaryService"] as? String else { return nil }
-        if manual {
-            guard let name = value("Setup:/Network/Service/\(service)")?["UserDefinedName"] as? String,
-                  let text = try? String(contentsOfFile: Self.previousDNS, encoding: .utf8) else { return nil }
-            for line in text.split(separator: "\n") {
-                let fields = line.split(separator: "\t")
-                if fields.count == 2, fields[0] == name {
-                    return fields[1].split(separator: " ").map(String.init).filter(ResolverAddress.isUsable)
-                }
-            }
-            return nil
+    private var primaryService: String? {
+        (value("State:/Network/Global/IPv4") ?? value("State:/Network/Global/IPv6"))?["PrimaryService"] as? String
+    }
+
+    private func manualServers() -> [String] {
+        guard let service = primaryService, let name = value("Setup:/Network/Service/\(service)")?["UserDefinedName"] as? String,
+              let text = try? String(contentsOfFile: Self.previousDNS, encoding: .utf8) else { return [] }
+        for line in text.split(separator: "\n") {
+            let fields = line.split(separator: "\t")
+            if fields.count == 2, fields[0] == name { return fields[1].split(separator: " ").map(String.init).filter(ResolverAddress.isUsable) }
         }
-        // macOS keeps the DHCP answer even while a manual DNS setting overrides it. Option 6 lists the resolvers.
-        guard let data = value("State:/Network/Service/\(service)/DHCP")?["Option_6"] as? Data else { return nil }
-        let bytes = [UInt8](data)
-        return stride(from: 0, to: bytes.count - 3, by: 4)
-            .map { bytes[$0..<($0 + 4)].map(String.init).joined(separator: ".") }
-            .filter(ResolverAddress.isUsable)
+        return []
+    }
+
+    /// Resolvers from DHCP, IPv6 router advertisements or a VPN. macOS keeps them while a manual setting overrides them.
+    private func automaticServers() -> [String] {
+        // What macOS uses right now. After the installation this is NetGuard itself, which `isUsable` leaves out.
+        var found = value("State:/Network/Global/DNS")?["ServerAddresses"] as? [String] ?? []
+        if let service = primaryService {
+            found += value("State:/Network/Service/\(service)/DNS")?["ServerAddresses"] as? [String] ?? []
+            if let data = value("State:/Network/Service/\(service)/DHCP")?["Option_6"] as? Data {
+                let bytes = [UInt8](data)
+                found += stride(from: 0, to: bytes.count - 3, by: 4).map { bytes[$0..<($0 + 4)].map(String.init).joined(separator: ".") }
+            }
+        }
+        var seen: Set<String> = []
+        return found.filter { ResolverAddress.isUsable($0) && seen.insert($0).inserted }
     }
     #else
     func watch(on queue: DispatchQueue) {}
-    private func networkServers(manual: Bool) -> [String]? { nil }
+    private func manualServers() -> [String] { [] }
+    private func automaticServers() -> [String] { [] }
     #endif
 }

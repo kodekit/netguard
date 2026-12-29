@@ -24,7 +24,7 @@ struct DNSView: View {
                     Card { status }
                     Card { resolver }
                     Card { test }
-                    Text("DNS sees domain names only. It cannot hide page elements or block ads that come from the same domain as the page. The Chrome extension covers those in Chrome.")
+                    Text("DNS sees domain names only. It cannot hide page elements or block ads that come from the same domain as the page. The browser extension covers those in Chrome, Edge, Brave and other Chromium browsers.")
                         .font(.callout).foregroundStyle(Theme.secondary)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)

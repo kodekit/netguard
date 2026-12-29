@@ -21,7 +21,7 @@ public struct Decision: Codable, Equatable {
 /// Decides what happens to a host name in the DNS layer.
 ///
 /// Precedence, highest first: allowlist, user allow rule, user block rule, privacy option, filter lists.
-/// A user's choice therefore always wins over a downloaded list.
+/// A user's choice therefore always wins over a downloaded list. A choice for one exact host wins over one that includes subdomains.
 public final class Policy {
     private struct UserEntry {
         var flags: RuleFlags
@@ -92,9 +92,13 @@ public final class Policy {
         func consider(_ entry: UserEntry, isWholeName: Bool) {
             if let expires = entry.expires, expires <= now { return }
             let rank: Int
-            if entry.flags.contains(.allowTree) || (isWholeName && entry.flags.contains(.allowExact)) {
+            if isWholeName && entry.flags.contains(.allowExact) {
+                rank = 5
+            } else if isWholeName && entry.flags.contains(.blockExact) {
+                rank = 4
+            } else if entry.flags.contains(.allowTree) {
                 rank = 3
-            } else if entry.flags.contains(.blockTree) || (isWholeName && entry.flags.contains(.blockExact)) {
+            } else if entry.flags.contains(.blockTree) {
                 rank = entry.flags.contains(.tracker) ? 1 : 2
             } else {
                 return
@@ -107,9 +111,10 @@ public final class Policy {
         }
         for (pattern, entry) in userPatterns where pattern.matches(name) { consider(entry, isWholeName: true) }
         guard let best else { return nil }
+        let isAllowed = bestRank == 5 || bestRank == 3
         return Decision(
-            action: bestRank == 3 ? .allowed : .blocked, rule: best.text, source: best.source,
-            category: bestRank == 3 ? nil : bestRank == 1 ? .privacy : .custom)
+            action: isAllowed ? .allowed : .blocked, rule: best.text, source: best.source,
+            category: isAllowed ? nil : bestRank == 1 ? .privacy : .custom)
     }
 }
 
@@ -129,6 +134,10 @@ public enum DNSRuleCompiler {
             // A hosts entry covers one name only.
             names.forEach { body(.domain($0), .blockExact) }
         case .network(let rule):
+            if rule.isPlainHostRule, let host = rule.exactHost {
+                body(.domain(host), rule.isException ? .allowExact : rule.isImportant ? [.blockExact, .important] : .blockExact)
+                return
+            }
             guard let target = target(of: rule) else { return }
             body(target, rule.isException ? .allowTree : rule.isImportant ? [.blockTree, .important] : .blockTree)
         default:

@@ -104,11 +104,11 @@ public enum DNSMessage {
 
     // MARK: Replies
 
-    /// "No such domain" with a synthetic SOA. The SOA limits negative caching to 10 seconds,
-    /// so an allow rule takes effect quickly.
+    /// "No such domain" with a synthetic SOA. The SOA limits negative caching to one second,
+    /// so an allow rule takes effect at once.
     public static func blockedReply(to query: UnsafeBufferPointer<UInt8>, question: Question) -> [UInt8] {
         var reply = replyHeader(query, question: question, rcode: 3, answers: 0, authority: 1)
-        let ttl: [UInt8] = [0, 0, 0, 10]
+        let ttl: [UInt8] = [0, 0, 0, 1]
         let label = Array("netguard".utf8)
         var data: [UInt8] = [UInt8(label.count)] + label + [0]
         data += [0]                                       // responsible mailbox: root
@@ -126,6 +126,9 @@ public enum DNSMessage {
         return replyHeader(query, question: question, rcode: 0, answers: 1, authority: 0)
             + [0xC0, 0x0C, 0, 1, 0, 1, 0, 0, 0, 1, 0, 4] + address
     }
+
+    /// True when a resolver answered "server failure", "not implemented" or "refused". "No such domain" is a normal answer.
+    public static func isRefusal(_ reply: [UInt8]) -> Bool { [2, 4, 5].contains(reply[3] & 0x0F) }
 
     public static func failureReply(to query: UnsafeBufferPointer<UInt8>, question: Question) -> [UInt8] {
         replyHeader(query, question: question, rcode: 2, answers: 0, authority: 0)

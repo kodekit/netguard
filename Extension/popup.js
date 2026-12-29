@@ -5,7 +5,8 @@ const byID = (id) => document.getElementById(id);
 const wanted = Number(new URLSearchParams(location.search).get("tab"));
 const tab = wanted ? await chrome.tabs.get(wanted) : (await chrome.tabs.query({ active: true, currentWindow: true }))[0];
 const page = /^https?:/.test(tab?.url ?? "") ? new URL(tab.url).hostname : null;
-const hosts = page ? await hostsOnPage() : [];
+// The page's own host is always there, also when a rule keeps the page from loading.
+const hosts = page ? [...new Set([page, ...await hostsOnPage()])] : [];
 
 byID("open").addEventListener("click", () => chrome.runtime.sendMessage({ type: "openApp" }).then(() => window.close()));
 byID("hide").addEventListener("click", async () => {
@@ -25,11 +26,14 @@ async function hostsOnPage() {
   return [...new Set(results.flatMap((item) => item.result ?? []))].filter(Boolean);
 }
 
-async function change(message, reloads) {
+async function change(message, reloads, wasBlocked = false) {
   for (const control of document.querySelectorAll("input,li button")) control.disabled = true;
-  const answer = await chrome.runtime.sendMessage({ ...message, hosts });
+  const answer = await chrome.runtime.sendMessage({ ...message, tab: tab.id, hosts });
   show(answer);
-  if (reloads && !answer.error) await chrome.tabs.reload(tab.id);
+  if (!reloads || answer.error) return;
+  // The browser remembers for a second that a name was blocked.
+  if (wasBlocked) await new Promise((resolve) => setTimeout(resolve, 1200));
+  await chrome.tabs.reload(tab.id);
 }
 
 function show({ site, blockedHere, error, isConnected, isOn, ruleCount, needsReload }) {
@@ -48,14 +52,14 @@ function show({ site, blockedHere, error, isConnected, isOn, ruleCount, needsRel
   byID("site").hidden = byID("domains").hidden = byID("hide").hidden = !page || !site || !isOn;
   if (byID("site").hidden) return;
   byID("host").textContent = page;
-  byID("detail").textContent = site.isFiltering ? "Ads are filtered on this site" : "Not filtered. Domains blocked for the whole Mac stay blocked.";
+  byID("detail").textContent = site.isFiltering ? "Ads are filtered on this host" : "Not filtered. Domains blocked for the whole Mac stay blocked.";
   byID("filtering").checked = site.isFiltering;
   byID("filtering").disabled = false;
   byID("hide").disabled = !site.isFiltering;
 
   const seen = new Set();
   const partly = new Set(blockedHere);
-  const order = (item) => item.action === "blocked" ? 0 : partly.has(item.host) ? 1 : item.action === "allowed" ? 2 : 3;
+  const order = (item) => item.host === page ? -1 : item.action === "blocked" ? 0 : partly.has(item.host) ? 1 : item.action === "allowed" ? 2 : 3;
   byID("list").replaceChildren(...site.hosts
     .filter((item) => !seen.has(item.host) && seen.add(item.host))
     .sort((a, b) => order(a) - order(b) || a.host.localeCompare(b.host))
@@ -78,12 +82,11 @@ function row(item, isPartlyBlocked) {
     const control = document.createElement("button");
     control.textContent = title;
     control.setAttribute("aria-label", `${title} ${item.host}`);
-    control.addEventListener("click", () => change({ type: "setDomain", host: item.host, page, action }, true));
+    control.addEventListener("click", () => change({ type: "setDomain", host: item.host, page, action }, true, item.action === "blocked"));
     element.append(control);
   };
   if (item.isUserChoice) button("Reset", "reset");
   if (item.action === "blocked" || isPartlyBlocked) button("Allow", "allow");
-  // Blocking the page's own host would only make the site unreachable.
-  if (item.action !== "blocked" && item.host !== page) button("Block", "block");
+  if (item.action !== "blocked") button("Block", "block");
   return element;
 }

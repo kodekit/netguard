@@ -91,6 +91,7 @@ struct RuleEditor: View {
     /// The rule to change, or nil for a new one.
     var rule: UserRule?
     @State private var domain = ""
+    @State private var includesSubdomains = false
     @State private var selector = ""
     @State private var raw = ""
 
@@ -104,17 +105,18 @@ struct RuleEditor: View {
                 switch kind {
                 case .block, .allow:
                     TextField("Domain", text: $domain, prompt: Text("ads.example.com"))
+                    Toggle("Include subdomains", isOn: $includesSubdomains)
                 case .hide:
                     TextField("Website", text: $domain, prompt: Text("example.com"))
                     TextField("CSS selector", text: $selector, prompt: Text(".sponsored"))
                 case .raw:
-                    TextField("Rule", text: $raw, prompt: Text("||example.com^"), axis: .vertical).font(.body.monospaced())
+                    TextField("Rule", text: $raw, prompt: Text("|ads.example.com^"), axis: .vertical).font(.body.monospaced())
                 }
             }
             Group {
                 if let problem, !isEmpty { Text(problem).foregroundStyle(Theme.orange) }
                 else if !text.isEmpty { Text("\(text)   (\(UserRule(text: text).scope))").font(.callout.monospaced()).foregroundStyle(Theme.secondary) }
-                else { Text(kind == .hide ? "Hiding works in browsers with the NetGuard extension." : "Subdomains are included.").foregroundStyle(Theme.secondary) }
+                else { Text(kind == .hide ? "Hiding works in browsers with the NetGuard extension." : includesSubdomains ? "Applies to this name and every name that ends in it." : "Applies to exactly this name.").foregroundStyle(Theme.secondary) }
             }
             .lineLimit(2)
             HStack {
@@ -140,8 +142,8 @@ struct RuleEditor: View {
 
     private var text: String {
         switch kind {
-        case .block: return host.map { "||\($0)^" } ?? ""
-        case .allow: return host.map { "@@||\($0)^" } ?? ""
+        case .block: return host.map { NetworkRule.text(blocking: $0, includesSubdomains: includesSubdomains) } ?? ""
+        case .allow: return host.map { NetworkRule.text(allowing: $0, includesSubdomains: includesSubdomains) } ?? ""
         case .hide: return selector.isEmpty ? "" : host.map { "\($0)##\(selector.trimmingCharacters(in: .whitespaces))" } ?? ""
         case .raw: return raw.trimmingCharacters(in: .whitespacesAndNewlines)
         }
@@ -150,7 +152,7 @@ struct RuleEditor: View {
     private var problem: String? {
         if kind != .raw {
             guard let host else { return "Enter a domain without https:// or a path." }
-            if !host.contains(".") { return "This would affect every domain that ends in “\(host)”." }
+            if !host.contains("."), includesSubdomains { return "This would affect every domain that ends in “\(host)”." }
         }
         return UserRule.problem(in: text)
     }

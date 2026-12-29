@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   engine:
-    name: Engine, DNS service and WebKit
+    name: Engine, DNS service and browser extension
     runs-on: macos-26-intel
     timeout-minutes: 30
     steps:
@@ -26,20 +26,16 @@ jobs:
         run: swift test
       - name: DNS service test
         run: python3 Tests/Integration/dns_service_test.py dist/NetGuard.app/Contents/MacOS/netguardd
-      - name: WebKit rules test
-        run: |
-          swiftc Tests/Integration/webkit_test.swift -o /tmp/webkit-test
-          dist/NetGuard.app/Contents/MacOS/netguardd update --browsers --data /tmp/lists
-          /tmp/webkit-test dist/NetGuard.app/Contents/MacOS/netguardd /tmp/lists/safari.json
       - name: Get the test browser
         run: |
           npm install --silent --no-audit --no-fund --prefix /tmp/browser playwright@1.63.0
           /tmp/browser/node_modules/.bin/playwright install chromium
           echo "NODE_PATH=/tmp/browser/node_modules" >> "$GITHUB_ENV"
-      - name: Chrome extension test
+      - name: Browser extension test
         run: |
           mkdir -p results
           node Tests/Browser/chrome_test.js dist/NetGuard.app/Contents/MacOS/netguardd results
+          dist/NetGuard.app/Contents/MacOS/netguardd update --browser --data /tmp/lists
           DATA=/tmp/lists node Tests/Browser/chrome_test.js dist/NetGuard.app/Contents/MacOS/netguardd
       - name: Print screenshots
         if: always() && startsWith(github.ref, 'refs/heads/claude/')

@@ -29,8 +29,6 @@ public struct ChromeRequest: Decodable {
     public var blocked: [Blocked]?
 }
 
-public enum DomainChoice: String, Codable { case block, allow, reset }
-
 /// Everything the extension must know before it handles a page.
 struct ChromeState: Encodable, Equatable {
     var version = NetGuardInfo.version
@@ -104,13 +102,13 @@ public final class ChromeHost {
     public func reload() -> Bool {
         settings = store.loadSettings()
         policy = Policy(settings: settings, ruleSet: try? DNSRuleSet(contentsOf: store.dnsRulesURL))
-        rules = try? ChromeRules(contentsOf: store.chromeRulesURL)
-        elements = try? ElementIndex(contentsOf: store.chromeElementsURL)
+        rules = try? ChromeRules(contentsOf: store.browserRulesURL)
+        elements = try? ElementIndex(contentsOf: store.browserElementsURL)
         let pausedUntil = store.loadPause()
         nextChange = ([pausedUntil] + settings.allowlist.filter { $0.isActive() }.map(\.expires)).compactMap(\.self).min()
 
         var new = ChromeState()
-        new.isFiltering = settings.protectionEnabled && settings.chromeEnabled && pausedUntil == nil
+        new.isFiltering = settings.protectionEnabled && settings.browserEnabled && pausedUntil == nil
         new.revision = rules?.header.revision ?? ""
         new.ruleCount = rules?.count ?? 0
         new.prunesVideoAds = new.isFiltering && !isAllowed("www.youtube.com")
@@ -140,13 +138,26 @@ public final class ChromeHost {
             rules.append(rule)
             texts[rule.id] = text
         }
+        // A block by the user covers pages too. DNS alone would still open a site whose address the browser remembers.
+        func addExact(_ action: String, _ host: String, _ text: String) {
+            let priority = action == "block" ? NetRequestRule.Priority.userBlockExact : NetRequestRule.Priority.userAllowExact
+            NetRequestRule.exact(action, priority: priority, host: host, types: NetRequestRule.allTypes).forEach { add($0, text) }
+        }
+        func addTree(_ action: String, _ host: String, _ text: String) {
+            let priority = action == "block" ? NetRequestRule.Priority.userBlock : NetRequestRule.Priority.userAllow
+            add(NetRequestRule(action, priority: priority, .init(requestDomains: [host], resourceTypes: NetRequestRule.allTypes)), text)
+        }
         for entry in settings.allowlist where entry.isActive() {
-            if entry.scope != .dns { add(NetRequestRule(allowedPages: [entry.domain], priority: NetRequestRule.Priority.allowedSite), entry.domain) }
-            if entry.scope != .site { add(NetRequestRule("allow", priority: NetRequestRule.Priority.userAllow, hosts: [entry.domain]), entry.domain) }
+            if entry.scope != .dns { NetRequestRule.allowedPages(entry).forEach { add($0, entry.domain) } }
+            if entry.scope != .site { entry.includeSubdomains ? addTree("allow", entry.domain, entry.domain) : addExact("allow", entry.domain, entry.domain) }
         }
         for rule in settings.userRules where rule.enabled {
             switch FilterParser.parse(Substring(rule.text)) {
-            case .hosts(let names): add(NetRequestRule("block", priority: NetRequestRule.Priority.userBlock, hosts: names), rule.text)
+            case .hosts(let names): names.forEach { addExact("block", $0, rule.text) }
+            case .network(let network) where network.isPlainHostRule && network.exactHost != nil:
+                addExact(network.isException ? "allow" : "block", network.exactHost!, rule.text)
+            case .network(let network) where network.isPlainHostRule && network.anchoredDomain != nil:
+                addTree(network.isException ? "allow" : "block", network.anchoredDomain!, rule.text)
             case .network(let network) where !network.hidesAll && !network.hidesGenericOnly:
                 if let converted = NetRequestRule(network, isUser: true) { add(converted, rule.text) }
             default: continue
@@ -186,7 +197,7 @@ public final class ChromeHost {
         switch request.type {
         case .hello:
             browser = (String((request.browser ?? "Chrome").prefix(40)), String((request.version ?? "").prefix(20)))
-            if !settings.chromeInUse || rules == nil { needsRules() }
+            if !settings.browserInUse || rules == nil { needsRules() }
             return ChromeResponse(state: state)
         case .page:
             let page = request.page ?? host
@@ -202,19 +213,14 @@ public final class ChromeHost {
             guard !host.isEmpty, let isOn = request.isOn else { break }
             return change(host, request) { settings in
                 settings.allowlist.removeAll { $0.coversPages(of: host) }
-                if !isOn { settings.allowlist.insert(AllowlistEntry(domain: Self.siteName(host)), at: 0) }
+                if !isOn { settings.allowlist.insert(AllowlistEntry(domain: host), at: 0) }
             }
         case .setDomain:
             guard !host.isEmpty, let action = request.action else { break }
-            return change(request.page ?? host, request) { settings in
-                let block = "||\(host)^", allow = "@@||\(host)^"
-                settings.userRules.removeAll { $0.text == block || $0.text == allow || $0.text == host }
-                settings.allowlist.removeAll { $0.scope == .dns && $0.domain == host }
-                if action != .reset { settings.userRules.insert(UserRule(text: action == .block ? block : allow), at: 0) }
-            }
+            return change(request.page ?? host, request) { $0.choose(action, for: host) }
         case .hideElement:
             guard !host.isEmpty, let selector = request.selector, !selector.contains(where: \.isNewline) else { break }
-            let rule = "\(Self.siteName(host))##\(selector)"
+            let rule = "\(host)##\(selector)"
             if let problem = UserRule.problem(in: rule) { return ChromeResponse(error: problem) }
             return change(host, request) { settings in
                 if !settings.userRules.contains(where: { $0.text == rule }) { settings.userRules.insert(UserRule(text: rule), at: 0) }
@@ -236,9 +242,6 @@ public final class ChromeHost {
         settingsChanged()
         return ChromeResponse(state: state, site: report(DomainName.normalize(page) ?? "", request.hosts ?? []))
     }
-
-    /// People mean the whole site when they switch off "www.example.com".
-    static func siteName(_ host: String) -> String { host.hasPrefix("www.") && host.split(separator: ".").count > 2 ? String(host.dropFirst(4)) : host }
 
     private func report(_ page: String, _ hosts: [String]) -> SiteReport {
         SiteReport(host: page, isFiltering: state.isFiltering && !isAllowed(page), hosts: hosts.prefix(200).compactMap { name in
@@ -319,8 +322,8 @@ public enum ChromeConnection {
     /// Folders of browsers that load Chrome extensions, relative to "Application Support" on macOS and to ".config" on Linux.
     #if canImport(Darwin)
     static let browserFolders = [
-        "Google/Chrome", "Google/Chrome Beta", "Google/Chrome Canary", "Google/ChromeForTesting", "Chromium",
-        "BraveSoftware/Brave-Browser", "Microsoft Edge", "Vivaldi",
+        "Google/Chrome", "Google/Chrome Beta", "Google/Chrome Dev", "Google/Chrome Canary", "Google/ChromeForTesting", "Chromium",
+        "BraveSoftware/Brave-Browser", "Microsoft Edge", "Vivaldi", "com.operasoftware.Opera", "Arc/User Data",
     ]
     static let applicationSupport = "Library/Application Support"
     #else
