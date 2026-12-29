@@ -1,6 +1,9 @@
 # Architecture
 
 ```
+ Chrome ── extension ◄── native messaging ──► netguardd chrome
+                                                 │ settings.json, chrome.rules (mapped)
+                                                 ▼
  NetGuard.app (menu bar, window)          Safari
    │ settings.json      ▲ control.sock      ▲ safari.json
    ▼                    ▼                   │
@@ -16,6 +19,8 @@
 | --- | --- |
 | `NetGuardCore` | Rule parser, compilers, decisions, list downloads, counters. No UI, builds on Linux. |
 | `netguardd` | `serve` answers DNS. `update` downloads and compiles lists in a short-lived process. |
+| `netguardd chrome` | Same program, started by Chrome. Answers the extension and saves its changes in the settings of the app. |
+| `Extension` | Applies the answers in Chrome. Holds no lists or settings of its own. |
 | `NetGuard` | SwiftUI window and menu bar panel, AppKit life cycle. Optional once set up. |
 | `NetGuardSafari` | Hands `safari.json` to Safari, then exits. |
 | `Resources/service.sh` | The only code that runs as root: installs, removes and restores DNS settings. |
@@ -37,7 +42,24 @@ microseconds and the table does not count as dirty memory. Damaged files are ref
 **"Protected" is measured.** The app resolves `check.netguard.internal` through macOS. Only NetGuard can answer it,
 so a VPN or a changed network shows as "Needs attention".
 
+**The extension asks, the app decides.** Lists, rules and the allowlist exist once, in the NetGuard folder. The app and `netguardd chrome`
+both write `settings.json` under a file lock, and each notices the other's changes. A change made in Chrome therefore also reaches DNS,
+and the main switch and pause also reach Chrome. The settings file is never replaced when it cannot be read.
+
+**Pages get only the styles they need.** The default lists have about 13,000 general hiding rules. The content script reports the classes
+and IDs that occur, and a binary search in a mapped file finds the matching selectors.
+
+**Rules for a browser are compiled only when its extension is in use.** This saves time and disk space on each update.
+
+**YouTube ads.** They come from the same hosts as the videos. `video.js` removes the ad fields from the player's data. It depends
+on YouTube's format and can need an update when that changes.
+
 ## Security and privacy
+
+- Chrome starts the helper only for the extension with the fixed ID, and the helper checks that ID again. It runs with the user's rights.
+- Pages can only ask about themselves. The background script takes the host from Chrome, not from the message. Changes to domains
+  come only from the popup, and the element picker runs in a closed shadow tree.
+- The extension sends hosts, classes and IDs to the local helper only. Blocked requests appear in the log and the counters.
 
 - macOS blocks packets to the local network, where most DNS resolvers are, unless the sender is root or has a permission
   ([TN3179](https://developer.apple.com/documentation/technotes/tn3179-understanding-local-network-privacy)). The service starts as root, switches its effective
@@ -55,9 +77,12 @@ so a VPN or a changed network shows as "Needs attention".
   Private Relay and Firefox's automatic switch.
 - DNS counts are queries, not ads. One page view can cause several queries for the same domain.
 - Upstream DNS is not encrypted yet.
+- Chrome with a custom secure DNS provider bypasses the DNS layer. Page filtering continues.
+- Chrome reports matched rules only to extensions loaded from a folder. In a store build the log would lack Chrome entries.
 
 ## References
 
+- [chrome.declarativeNetRequest](https://developer.chrome.com/docs/extensions/reference/api/declarativeNetRequest) and [native messaging](https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging)
 - [Creating a content blocker](https://developer.apple.com/documentation/safariservices/creating-a-content-blocker)
 - [uBlock Origin static filter syntax](https://github.com/gorhill/uBlock/wiki/Static-filter-syntax)
 - RFC 1035 (DNS), RFC 2308 (negative caching), RFC 5452 (forgery resilience)

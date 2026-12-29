@@ -55,10 +55,10 @@ function show({ site, blockedHere, error, isConnected, isOn, ruleCount, needsRel
 
   const seen = new Set();
   const partly = new Set(blockedHere);
-  const order = { blocked: 0, allowed: 1, passed: 2 };
+  const order = (item) => item.action === "blocked" ? 0 : partly.has(item.host) ? 1 : item.action === "allowed" ? 2 : 3;
   byID("list").replaceChildren(...site.hosts
     .filter((item) => !seen.has(item.host) && seen.add(item.host))
-    .sort((a, b) => order[a.action] - order[b.action] || a.host.localeCompare(b.host))
+    .sort((a, b) => order(a) - order(b) || a.host.localeCompare(b.host))
     .map((item) => row(item, item.action === "passed" && partly.has(item.host))));
   byID("domains").hidden = !site.hosts.length;
 }
