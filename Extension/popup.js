@@ -72,12 +72,15 @@ function row(item, isPartlyBlocked) {
   element.className = item.action;
   const name = document.createElement("span");
   name.className = "name";
-  name.textContent = "\u200e" + item.host;                     // keeps dots in place in the right-to-left box
+  name.textContent = item.host;
   name.title = `${item.host}\n${item.source ?? "No rule"}`;
   const mark = document.createElement("span");
   mark.className = "mark";
   mark.textContent = item.isUserChoice ? "your rule" : item.action === "blocked" ? "blocked" : isPartlyBlocked ? "partly blocked" : "";
-  element.append(name, mark);
+  const host = document.createElement("div");
+  host.className = "host";
+  host.append(name, mark);
+  element.append(host);
   const button = (title, action) => {
     const control = document.createElement("button");
     control.textContent = title;
