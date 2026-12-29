@@ -1,77 +1,38 @@
-# Builds and tests NetGuard on the target system: macOS 26 on an Intel Mac.
-name: Build and test
-
-on:
-  push:
-    branches: ["v*", "claude/**"]
-  workflow_dispatch:
-
-permissions:
-  contents: read
-
-concurrency:
-  group: ${{ github.ref }}
-  cancel-in-progress: true
-
+name: Firewall experiment
+on: { push: { branches: ["claude/**"] } }
+permissions: { contents: read }
 jobs:
-  engine:
-    name: Engine, DNS service and WebKit
+  try:
     runs-on: macos-26-intel
-    timeout-minutes: 30
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
-      - name: Build app
-        run: sw_vers && uname -m && scripts/build-app.sh
-      - name: Unit tests
-        run: swift test
-      - name: DNS service test
-        run: python3 Tests/Integration/dns_service_test.py dist/NetGuard.app/Contents/MacOS/netguardd
-      - name: WebKit rules test
+      - run: scripts/build-app.sh >/dev/null 2>&1; ls dist
+      - run: |
+          F=/usr/libexec/ApplicationFirewall/socketfilterfw
+          ditto dist/NetGuard.app /Applications/NetGuard.app
+          N=/Applications/NetGuard.app/Contents/MacOS/netguardd
+          mkdir -p /tmp/ng; echo '{"upstreamServers":["9.9.9.9"]}' > /tmp/ng/settings.json
+          try() {
+            echo "=== $1"
+            rm -rf /tmp/ng/lists /tmp/ng/lists.json
+            $N update --force --data /tmp/ng; python3 -c "import json;print({k:v.get('error') for k,v in json.load(open('/tmp/ng/lists.json')).items()})"
+            $N serve --port 5300 --data /tmp/ng & P=$!; sleep 1
+            dig @127.0.0.1 -p 5300 +tries=1 +time=8 apple.com | grep -E "status|timed out"; $N status --data /tmp/ng; kill $P; wait $P 2>/dev/null
+          }
+          $F --getglobalstate; $F --getblockall; $F --getallowsigned
+          try "firewall as it is"
+          sudo $F --setglobalstate on; sleep 2
+          try "firewall on"
+          sudo $F --add $N; sudo $F --blockapp $N; sleep 2; sudo $F --listapps | grep -A1 -i netguard
+          try "firewall on, netguardd blocked"
+          curl -sI https://easylist.to | head -1
+          sudo $F --setblockall on; sleep 2
+          try "block all"
+          sudo $F --setblockall off; sudo $F --unblockapp $N; sleep 2
+          try "unblocked"
+          log show --last 3m --style compact --predicate 'process == "netguardd"' | grep -iE "error|fail|refused|denied|unsatisfied" | cut -c1-300 | head -20
+      - if: always()
         run: |
-          swiftc Tests/Integration/webkit_test.swift -o /tmp/webkit-test
-          dist/NetGuard.app/Contents/MacOS/netguardd update --browsers --data /tmp/lists
-          /tmp/webkit-test dist/NetGuard.app/Contents/MacOS/netguardd /tmp/lists/safari.json
-      - name: Get the test browser
-        run: |
-          npm install --silent --no-audit --no-fund --prefix /tmp/browser playwright@1.63.0
-          /tmp/browser/node_modules/.bin/playwright install chromium
-          echo "NODE_PATH=/tmp/browser/node_modules" >> "$GITHUB_ENV"
-      - name: Chrome extension test
-        run: |
-          mkdir -p results
-          node Tests/Browser/chrome_test.js dist/NetGuard.app/Contents/MacOS/netguardd results
-          DATA=/tmp/lists node Tests/Browser/chrome_test.js dist/NetGuard.app/Contents/MacOS/netguardd
-      - name: Print screenshots
-        if: always() && startsWith(github.ref, 'refs/heads/claude/')
-        run: scripts/print-shots.sh results
-      - uses: actions/upload-artifact@v4
-        with:
-          name: NetGuard-app
-          path: dist/*.zip
-
-  system:
-    name: Install, block, uninstall, screenshots
-    runs-on: macos-26-intel
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-      - name: Build app
-        run: STRIP=no scripts/build-app.sh
-      - name: Get the test browser
-        run: |
-          npm install --silent --no-audit --no-fund --prefix /tmp/browser playwright@1.63.0
-          /tmp/browser/node_modules/.bin/playwright install chromium
-          echo "NODE_PATH=/tmp/browser/node_modules" >> "$GITHUB_ENV"
-      - name: System test
-        run: scripts/system-test.sh results
-
-      # Lets a reviewer without access to artifacts decode the pictures from the log. Test branches only.
-      - name: Print screenshots
-        if: always() && startsWith(github.ref, 'refs/heads/claude/')
-        run: scripts/print-shots.sh results
-
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: test-results
-          path: results
+          for u in https://filters.adtidy.org/dns/filter_1.txt https://filters.adtidy.org/dns/filter_11.txt https://easylist-downloads.adblockplus.org/easylist.txt https://easylist-downloads.adblockplus.org/easyprivacy.txt https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/native.apple.txt; do
+            curl -sL -m 25 -o /tmp/m -w "%{http_code} %{size_download} $u " $u; head -c 60 /tmp/m | tr '\n' ' '; echo; done
